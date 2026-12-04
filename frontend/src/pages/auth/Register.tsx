@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { AxiosError } from 'axios';
+import { RegisterData } from '../../services/auth';
 
 const Register: React.FC = () => {
   const [formData, setFormData] = useState({
@@ -85,7 +86,7 @@ const Register: React.FC = () => {
         name: formData.name,
         email: formData.email,
         password: formData.password,
-        role: formData.role,
+        role: formData.role as RegisterData['role'],
         phone: formData.phone,
         address: formData.address,
         city: formData.city,

@@ -2,6 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { useNotifications } from '../../context/NotificationContext';
 import { getUsers, createUser, updateUser, deleteUser, UserCreateData, UserUpdateData } from '../../services/admin';
 import { User } from '../../services/auth';
+import { AxiosError } from 'axios';
+
+const apiError = (error: unknown, fallback: string) =>
+  (error as AxiosError<{ error?: string }>).response?.data?.error || fallback;
 
 const Users: React.FC = () => {
   const [users, setUsers] = useState<User[]>([]);
@@ -9,6 +13,7 @@ const Users: React.FC = () => {
   const [showAddModal, setShowAddModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [isActive, setIsActive] = useState(true);
   const [formData, setFormData] = useState<UserCreateData>({
     name: '',
     email: '',
@@ -64,7 +69,9 @@ const Users: React.FC = () => {
         address: formData.address,
         city: formData.city,
         state: formData.state,
-        zip_code: formData.zip_code
+        zip_code: formData.zip_code,
+        is_active: isActive,
+        ...(formData.password ? { password: formData.password } : {})
       };
 
       const updatedUser = await updateUser(currentUser.id, updatedData);
@@ -73,8 +80,7 @@ const Users: React.FC = () => {
       resetForm();
       showToast('success', 'User updated successfully');
     } catch (error) {
-      console.error('Failed to update user:', error);
-      showToast('error', 'Failed to update user');
+      showToast('error', apiError(error, 'Failed to update user'));
     }
   };
 
@@ -85,14 +91,14 @@ const Users: React.FC = () => {
         setUsers(users.filter(user => user.id !== id));
         showToast('success', 'User deleted successfully');
       } catch (error) {
-        console.error('Failed to delete user:', error);
-        showToast('error', 'Failed to delete user');
+        showToast('error', apiError(error, 'Failed to delete user'));
       }
     }
   };
 
   const openEditModal = (user: User) => {
     setCurrentUser(user);
+    setIsActive(user.is_active !== false);
     setFormData({
       name: user.name,
       email: user.email,
@@ -463,6 +469,29 @@ const Users: React.FC = () => {
                     className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-orange-500 focus:border-orange-500 sm:text-sm"
                     required
                   />
+                </div>
+                <div>
+                  <label htmlFor="edit-password" className="block text-sm font-medium text-gray-700">New password (optional)</label>
+                  <input
+                    type="password"
+                    id="edit-password"
+                    minLength={8}
+                    autoComplete="new-password"
+                    value={formData.password}
+                    onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                    className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-orange-500 focus:border-orange-500 sm:text-sm"
+                  />
+                  <p className="mt-1 text-xs text-gray-500">Leave blank to keep the current password.</p>
+                </div>
+                <div className="flex items-center">
+                  <input
+                    type="checkbox"
+                    id="edit-active"
+                    checked={isActive}
+                    onChange={(e) => setIsActive(e.target.checked)}
+                    className="h-4 w-4 text-orange-600 border-gray-300 rounded"
+                  />
+                  <label htmlFor="edit-active" className="ml-2 text-sm text-gray-700">Account active</label>
                 </div>
                 <div>
                   <label htmlFor="edit-role" className="block text-sm font-medium text-gray-700">Role</label>

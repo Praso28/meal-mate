@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useNotifications } from '../../context/NotificationContext';
 import { getDonations } from '../../services/admin';
-import { Donation } from '../../services/donations';
+import { Donation, updateDonationStatus } from '../../services/donations';
 
 const Donations: React.FC = () => {
   const [donations, setDonations] = useState<Donation[]>([]);
@@ -166,8 +166,12 @@ const Donations: React.FC = () => {
                       <button
                         onClick={() => {
                           if (window.confirm('Are you sure you want to cancel this donation?')) {
-                            // TODO: Implement cancel donation functionality
-                            showToast('info', 'This functionality is not yet implemented');
+                            updateDonationStatus(donation.id, 'cancelled')
+                              .then(() => {
+                                showToast('success', 'Donation cancelled');
+                                fetchDonations();
+                              })
+                              .catch(() => showToast('error', 'Could not cancel the donation'));
                           }
                         }}
                         className="font-medium text-red-600 hover:text-red-500"

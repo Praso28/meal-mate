@@ -1,172 +1,129 @@
+const { serverError } = require('../utils/http');
 const Inventory = require('../models/inventory');
+
+function pickFields(body) {
+    const out = {};
+    for (const key of Inventory.EDITABLE) if (body[key] !== undefined) out[key] = body[key];
+    return out;
+}
+
+function validate(data, { partial = false } = {}) {
+    if (!partial || data.name !== undefined) {
+        if (!data.name || !String(data.name).trim() || String(data.name).length > 100) return 'Item name is required';
+    }
+    if (!partial || data.quantity !== undefined) {
+        const q = Number(data.quantity);
+        if (!Number.isFinite(q) || q < 0) return 'Quantity must be zero or more';
+    }
+    if (!partial || data.unit !== undefined) {
+        if (!data.unit || String(data.unit).length > 20) return 'Unit is required';
+    }
+    if (data.category_id !== undefined && data.category_id !== null && data.category_id !== ''
+        && !Number.isInteger(Number(data.category_id))) return 'Invalid category';
+    return null;
+}
+
+// Loads the item and makes sure it belongs to the signed-in food bank.
+async function loadOwnItem(req, res) {
+    const item = await Inventory.findById(req.params.id);
+    if (!item || item.foodbank_id !== req.user.id) {
+        res.status(404).json({ success: false, error: 'Inventory item not found' });
+        return null;
+    }
+    return item;
+}
 
 const getAllInventoryItems = async (req, res) => {
     try {
-        // Check if the user is a food bank
-        if (req.user.role !== 'foodbank') {
-            return res.status(403).json({
-                success: false,
-                error: 'Only food banks can access inventory'
-            });
-        }
-
-        const items = await Inventory.findByFoodbank(req.user.id);
-        res.json(items);
+        res.json(await Inventory.findByFoodbank(req.user.id));
     } catch (error) {
-        console.error('Error getting inventory items:', error);
-        res.status(500).json({ error: error.message });
+        serverError(res, error);
     }
 };
 
 const createInventoryItem = async (req, res) => {
     try {
-        // Check if the user is a food bank
-        if (req.user.role !== 'foodbank') {
-            return res.status(403).json({
-                success: false,
-                error: 'Only food banks can create inventory items'
-            });
-        }
-
-        const { item_name, category, quantity, unit, expiry_date, notes } = req.body;
-
-        // Validate required fields
-        if (!item_name || !category || !quantity || !unit) {
-            return res.status(400).json({
-                success: false,
-                error: 'Please provide item name, category, quantity, and unit'
-            });
-        }
-
-        const item = await Inventory.create({
-            foodbank_id: req.user.id,
-            item_name,
-            category,
-            quantity,
-            unit,
-            expiry_date,
-            notes
-        });
-
-        res.status(201).json(item);
+        const data = pickFields(req.body);
+        const invalid = validate(data);
+        if (invalid) return res.status(400).json({ success: false, error: invalid });
+        res.status(201).json(await Inventory.create(req.user.id, data));
     } catch (error) {
-        console.error('Error creating inventory item:', error);
-        res.status(400).json({ error: error.message });
+        if (error.code === '23503') return res.status(400).json({ success: false, error: 'Invalid category' });
+        serverError(res, error);
     }
 };
 
 const getInventoryItem = async (req, res) => {
     try {
-        // TODO: Implement get inventory item by ID
-        res.json({ message: `Get inventory item with id ${req.params.id}` });
+        const item = await loadOwnItem(req, res);
+        if (item) res.json(item);
     } catch (error) {
-        res.status(500).json({
-            success: false,
-            error: error.message
-        });
+        serverError(res, error);
     }
 };
 
 const updateInventoryItem = async (req, res) => {
     try {
-        // TODO: Implement update inventory item
-        res.json({ message: `Update inventory item with id ${req.params.id}` });
+        if (!(await loadOwnItem(req, res))) return;
+        const data = pickFields(req.body);
+        const invalid = validate(data, { partial: true });
+        if (invalid) return res.status(400).json({ success: false, error: invalid });
+        res.json(await Inventory.update(req.params.id, data));
     } catch (error) {
-        res.status(500).json({
-            success: false,
-            error: error.message
-        });
+        if (error.code === '23503') return res.status(400).json({ success: false, error: 'Invalid category' });
+        serverError(res, error);
     }
 };
 
 const deleteInventoryItem = async (req, res) => {
     try {
-        // TODO: Implement delete inventory item
-        res.json({ message: `Delete inventory item with id ${req.params.id}` });
+        if (!(await loadOwnItem(req, res))) return;
+        await Inventory.delete(req.params.id);
+        res.json({ success: true });
     } catch (error) {
-        res.status(500).json({
-            success: false,
-            error: error.message
-        });
+        serverError(res, error);
     }
 };
 
-// Additional endpoints for food bank dashboard
 const getLowStockItems = async (req, res) => {
     try {
-        // Check if the user is a food bank
-        if (req.user.role !== 'foodbank') {
-            return res.status(403).json({
-                success: false,
-                error: 'Only food banks can access inventory'
-            });
-        }
-
-        const threshold = req.query.threshold || 10;
-        const items = await Inventory.getLowStockItems(req.user.id, threshold);
-
-        res.json(items);
+        const threshold = Math.max(0, Number(req.query.threshold) || 10);
+        res.json(await Inventory.getLowStockItems(req.user.id, threshold));
     } catch (error) {
-        console.error('Error getting low stock items:', error);
-        res.status(500).json({ error: error.message });
+        serverError(res, error);
     }
 };
 
 const getExpiringItems = async (req, res) => {
     try {
-        // Check if the user is a food bank
-        if (req.user.role !== 'foodbank') {
-            return res.status(403).json({
-                success: false,
-                error: 'Only food banks can access inventory'
-            });
-        }
-
-        const days = req.query.days || 7;
-        const items = await Inventory.getExpiringItems(req.user.id, days);
-
-        res.json(items);
+        const days = Math.min(365, Math.max(0, parseInt(req.query.days, 10) || 7));
+        res.json(await Inventory.getExpiringItems(req.user.id, days));
     } catch (error) {
-        console.error('Error getting expiring items:', error);
-        res.status(500).json({ error: error.message });
+        serverError(res, error);
     }
 };
 
 const getInventoryStats = async (req, res) => {
     try {
-        // Check if the user is a food bank
-        if (req.user.role !== 'foodbank') {
-            return res.status(403).json({
-                success: false,
-                error: 'Only food banks can access inventory'
-            });
-        }
-
-        const stats = await Inventory.getInventoryStats(req.user.id);
-
-        res.json(stats);
+        res.json(await Inventory.getInventoryStats(req.user.id));
     } catch (error) {
-        console.error('Error getting inventory stats:', error);
-        res.status(500).json({ error: error.message });
+        serverError(res, error);
     }
 };
 
 const getCategoryBreakdown = async (req, res) => {
     try {
-        // Check if the user is a food bank
-        if (req.user.role !== 'foodbank') {
-            return res.status(403).json({
-                success: false,
-                error: 'Only food banks can access inventory'
-            });
-        }
-
-        const breakdown = await Inventory.getCategoryBreakdown(req.user.id);
-
-        res.json(breakdown);
+        res.json(await Inventory.getCategoryBreakdown(req.user.id));
     } catch (error) {
-        console.error('Error getting category breakdown:', error);
-        res.status(500).json({ error: error.message });
+        serverError(res, error);
+    }
+};
+
+const getFoodCategories = async (req, res) => {
+    try {
+        res.json(await Inventory.getFoodCategories());
+    } catch (error) {
+        serverError(res, error);
     }
 };
 
@@ -179,5 +136,6 @@ module.exports = {
     getLowStockItems,
     getExpiringItems,
     getInventoryStats,
-    getCategoryBreakdown
+    getCategoryBreakdown,
+    getFoodCategories,
 };

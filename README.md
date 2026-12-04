@@ -1,180 +1,139 @@
 # MealMate
 
-MealMate is a desktop application that connects food donors with food banks and volunteers to help reduce food waste and address food insecurity.
+[![Web app](https://github.com/Praso28/meal-mate/actions/workflows/web.yml/badge.svg)](https://github.com/Praso28/meal-mate/actions/workflows/web.yml)
 
-## Project Structure
+MealMate connects food donors with volunteers and food banks so surplus food reaches people who need it.
 
-The project is divided into three main parts:
+- **Donors** list surplus food, pick a food bank and track each donation.
+- **Volunteers** claim pending donations and mark them picked up and delivered.
+- **Food banks** manage inventory (low stock, expiring items) and follow incoming donations.
+- **Admins** manage users and settings, cancel or reassign donations, and export reports.
 
-- **Backend**: Node.js/Express API with PostgreSQL database
-- **Frontend**: React/TypeScript application built with Vite
-- **Desktop App**: Electron wrapper for the web application
+Everyone gets real-time notifications as donations move along.
 
-## Prerequisites
+**Live demo:** _coming soon_
 
-- Node.js (v14+)
-- PostgreSQL (v12+)
-- npm or yarn
+## Tech stack
 
-## Quick Setup
+| Part | Technology |
+| --- | --- |
+| Frontend | React 18, TypeScript, Vite, Tailwind CSS |
+| Backend | Node.js, Express, Socket.IO, JWT auth |
+| Database | PostgreSQL |
+| Desktop | Electron wrapper (see [Desktop app](#desktop-app)) |
 
-### 1. Clone the repository
+In production the Express server also serves the built frontend, so the whole web app is one service plus a Postgres database.
+
+## Run it locally
+
+You need Node.js 20 or newer and PostgreSQL 12 or newer.
 
 ```bash
-git clone https://github.com/yourusername/meal-mate.git
+git clone https://github.com/Praso28/meal-mate.git
 cd meal-mate
-```
 
-### 2. Database Setup
+# Create an empty database
+createdb mealmate
 
-```bash
-# Create PostgreSQL database
-psql -U postgres
-CREATE DATABASE mealmate;
-\q
-
-# Initialize database schema and sample data
+# Backend
 cd backend
-node src/db/init_database.js
-```
-
-### 3. Configure Environment Variables
-
-Create a `.env` file in the backend directory with the following content:
-
-```
-DB_HOST=localhost
-DB_PORT=5432
-DB_NAME=mealmate
-DB_USER=postgres
-DB_PASSWORD=your_password
-PORT=3000
-JWT_SECRET=your_secret_key
-JWT_EXPIRES_IN=24h
-```
-
-### 4. Install Dependencies and Start Application
-
-```bash
-# Install all dependencies and start the application
+cp .env.example .env        # then set DB_PASSWORD and JWT_SECRET
 npm install
-npm start
-```
+npm run dev                 # creates the schema on first start, API on :3000
 
-This will start:
-- Backend server on port 3000
-- Frontend development server on port 5173
-- Electron desktop application
-
-### 5. Alternative: Start Components Individually
-
-```bash
-# Start backend only
-npm run start:backend
-
-# Start frontend only
-npm run start:frontend
-
-# Start Electron app only
-npm run start:electron
-```
-
-## Features
-
-- **User Roles**: Donors, Food Banks, Volunteers, and Administrators
-- **Donation Management**: Create, track, and manage food donations
-- **Volunteer Assignment**: Assign volunteers to pick up and deliver donations
-- **Inventory Management**: Track food inventory at food banks
-- **Real-time Notifications**: Get notified about donation status changes
-- **Dashboard**: View statistics and reports
-
-## Database Structure
-
-MealMate uses a PostgreSQL database with tables in Third Normal Form (3NF):
-
-- **users**: Stores all user accounts (donors, volunteers, food banks, admins)
-- **donations**: Tracks donations from donors to food banks
-- **categories**: Food categories for donations and inventory
-- **donation_categories**: Junction table linking donations to categories
-- **inventory**: Tracks food items at food banks
-- **notifications**: User notifications for various events
-- **audit_logs**: Tracks changes to data for auditing purposes
-
-## API Documentation
-
-### Authentication
-
-- `POST /api/auth/register` - Register a new user
-- `POST /api/auth/login` - Login and get JWT token
-
-### Donations
-
-- `GET /api/donations` - Get all donations
-- `POST /api/donations` - Create a new donation
-- `GET /api/donations/:id` - Get a specific donation
-- `PUT /api/donations/:id` - Update a donation
-- `DELETE /api/donations/:id` - Delete a donation
-
-### Food Banks
-
-- `GET /api/foodbanks` - Get all food banks
-- `GET /api/foodbanks/:id` - Get a specific food bank
-
-### Volunteer Assignments
-
-- `GET /api/volunteer-assignments` - Get all volunteer assignments
-- `POST /api/volunteer-assignments` - Create a volunteer assignment
-
-### Inventory
-
-- `GET /api/inventory` - Get inventory items
-- `POST /api/inventory` - Create inventory item
-- `GET /api/inventory/:id` - Get inventory item details
-- `PUT /api/inventory/:id` - Update inventory item
-- `DELETE /api/inventory/:id` - Delete inventory item
-
-## Development Workflow
-
-For local development and testing:
-
-```bash
-# Install all dependencies
+# Frontend (second terminal)
+cd frontend
 npm install
-
-# Start the application in development mode
-npm start
+npm run dev                 # http://localhost:5173, proxies /api to :3000
 ```
 
-This will start:
-- The backend server on port 3000
-- The frontend development server on port 5173
-- The Electron application that connects to the frontend
+The database schema is created automatically the first time the server starts, and later upgrades are applied on each start without touching existing data. You can also run it on its own with `npm run migrate`.
 
-This is all you need for development. No build step is required during development.
+With `SEED_DEMO=true`, three demo accounts are created and listed on the landing page (password `demo1234` unless `DEMO_PASSWORD` is set):
 
-## Creating an Executable
+| Role | Email |
+| --- | --- |
+| Donor | donor@demo.mealmate.app |
+| Volunteer | volunteer@demo.mealmate.app |
+| Food bank | foodbank@demo.mealmate.app |
 
-When you're ready to create an executable (.exe) file for distribution:
+In development an admin account `admin@mealmate.org` / `admin123` is created. In production you must set `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
 
-1. Push your code to GitHub
-2. Go to the "Actions" tab in your GitHub repository
-3. Click on the "Build Electron App" workflow
-4. Click "Run workflow" and select the branch you want to build from
-5. Wait for the workflow to complete
-6. Download the artifact named "MealMate-Windows" which contains your .exe file
+## Tests
 
-**Note:** Users will still need to have PostgreSQL installed and configured on their system. The application does not bundle PostgreSQL.
+The backend tests are integration tests against a real PostgreSQL database. Point them at a throwaway database, because they wipe it:
 
-## Troubleshooting
+```bash
+createdb mealmate_test
+cd backend
+DATABASE_URL=postgres://postgres@localhost/mealmate_test npm test
+```
 
-### Database Connection Issues
+The frontend is type-checked as part of `npm run build`. CI runs both, then builds the Docker image and checks that it starts and serves the app.
 
-- Ensure PostgreSQL is running
-- Check that database credentials in `.env` are correct
-- Verify that the database exists: `psql -U postgres -c "\l"`
+## Deploy
 
-### Port Conflicts
+The repo includes a `Dockerfile` (builds the frontend, then runs the API serving it) and a Render Blueprint (`render.yaml`).
 
-- If port 3000 is in use, change the PORT in `.env`
-- If port 5173 is in use, the frontend will automatically try the next available port
+1. Create a PostgreSQL database, for example a free [Neon](https://neon.tech) project, and copy its connection string.
+2. In Render, choose **New > Blueprint** and select this repository.
+3. Fill in `DATABASE_URL`, `ADMIN_EMAIL` and `ADMIN_PASSWORD` when asked. `JWT_SECRET` is generated for you.
 
+The app is healthy when `GET /api/health` returns `{"status":"ok","database":"ok"}`.
+
+### Configuration
+
+| Variable | Required | Description |
+| --- | --- | --- |
+| `DATABASE_URL` | yes (or `DB_*`) | Postgres connection string |
+| `JWT_SECRET` | yes | Token signing secret, 32+ characters in production |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | production | Admin account created on first start |
+| `SEED_DEMO` | no | `true` to create demo accounts and sample data |
+| `DEMO_PASSWORD` | no | Password for demo accounts (default `demo1234`) |
+| `DB_SSL` | no | `true` to force TLS for the database connection |
+| `CORS_ORIGIN` | no | Comma-separated origins allowed to call the API from elsewhere |
+| `JWT_EXPIRES_IN` | no | Token lifetime (default `24h`) |
+| `PORT` | no | HTTP port (default `3000`) |
+
+## Security
+
+- Passwords are hashed with bcrypt and never returned by the API.
+- Public sign-up is limited to donor, volunteer and food bank roles. Admins are created by other admins or from `ADMIN_EMAIL`.
+- Every request re-checks that the account still exists and is active, so deactivating a user takes effect immediately.
+- Login and registration are rate limited; security headers come from Helmet.
+- All SQL is parameterized. Production error responses do not include database or stack details.
+- Demo account passwords cannot be changed, so the shared demo keeps working.
+
+There is no email-based password reset. An admin can set a new password for a user from **Admin > Users**.
+
+## API overview
+
+All endpoints are under `/api` and, apart from auth, health and demo info, need an `Authorization: Bearer <token>` header.
+
+| Area | Endpoints |
+| --- | --- |
+| Auth | `POST /auth/register`, `POST /auth/login`, `GET /auth/me`, `PUT /auth/profile`, `POST /auth/change-password` |
+| Donations | `GET/POST /donations`, `GET/PUT/DELETE /donations/:id`, `POST /donations/:id/assign`, `PUT /donations/:id/status`, `GET /donations/stats` |
+| Volunteers | `GET /volunteer-assignments`, `GET /volunteer-assignments/stats` |
+| Food banks | `GET /foodbanks`, `GET /foodbanks/:id`, `GET /foodbanks/stats`, `GET /foodbanks/donation-trends`, `GET /foodbanks/volunteers` |
+| Inventory | `GET/POST /inventory`, `GET/PUT/DELETE /inventory/:id`, `GET /inventory/low-stock`, `/expiring`, `/stats`, `/categories`, `/food-categories` |
+| Notifications | `GET /notifications`, `PATCH /notifications/:id`, `PATCH /notifications/mark-all-read` |
+| Admin | `GET/POST /admin/users`, `GET/PUT/DELETE /admin/users/:id`, `GET /admin/donations`, `GET /admin/stats`, `/stats/donations`, `/stats/users`, `/stats/leaderboard`, `GET/PUT /admin/settings` |
+| Other | `GET /health`, `GET /demo`, `GET /users/foodbanks`, `GET /dashboard/stats` |
+
+## Desktop app
+
+An Electron wrapper lives in `electron/`. It still needs a PostgreSQL server on the user's machine. Packaging is being fixed in a follow-up change.
+
+## Project structure
+
+```
+backend/   Express API, models, migrations (src/migrate.js, src/db-schema.sql), tests
+frontend/  React app (src/pages, src/components, src/services)
+electron/  Desktop wrapper
+docs/      Database schema exports (CSV)
+```
+
+## License
+
+[MIT](LICENSE)

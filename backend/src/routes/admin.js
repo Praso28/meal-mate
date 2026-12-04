@@ -10,15 +10,20 @@ router.use(adminOnly);
 
 // User management routes
 router.get('/users', adminController.getUsers);
-router.get('/users/:id', adminController.getUserById);
+router.get('/users/:id(\\d+)', adminController.getUserById);
 router.post('/users', adminController.createUser);
-router.put('/users/:id', adminController.updateUser);
-router.delete('/users/:id', adminController.deleteUser);
+router.put('/users/:id(\\d+)', adminController.updateUser);
+router.delete('/users/:id(\\d+)', adminController.deleteUser);
 
 // Donation management routes
 router.get('/donations', adminController.getDonations);
 router.get('/stats/donations', adminController.getDonationStats);
 router.get('/stats/users', adminController.getUserStats);
+router.get('/stats/leaderboard', adminController.getLeaderboard);
+
+// Application settings
+router.get('/settings', adminController.getSettings);
+router.put('/settings', adminController.updateSettings);
 
 // Dashboard statistics
 router.get('/stats', adminController.getAdminStats);

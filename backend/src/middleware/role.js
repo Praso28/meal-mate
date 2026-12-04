@@ -47,7 +47,7 @@ exports.volunteerOnly = (req, res, next) => {
  * @param {Function} next - Express next function
  */
 exports.foodBankOnly = (req, res, next) => {
-  if (req.user && req.user.role === 'food_bank') {
+  if (req.user && req.user.role === 'foodbank') {
     next();
   } else {
     res.status(403).json({ error: 'Access denied. Food bank role required.' });

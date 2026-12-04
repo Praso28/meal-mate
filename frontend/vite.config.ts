@@ -14,13 +14,18 @@ export default defineConfig({
     }
   },
   plugins: [react()],
-  base: './',
+  // The desktop app loads files from disk and needs relative asset paths.
+  base: process.env.ELECTRON_BUILD === 'true' ? './' : '/',
   server: {
     port: 5173,
     proxy: {
       '/api': {
         target: 'http://localhost:3000',
         changeOrigin: true,
+      },
+      '/socket.io': {
+        target: 'http://localhost:3000',
+        ws: true,
       },
     },
   },

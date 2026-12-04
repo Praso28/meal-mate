@@ -11,11 +11,11 @@ router.post('/', auth, donationController.createDonation);
 router.get('/stats', auth, donationController.getDonationStats);
 
 // Donation detail routes
-router.get('/:id', auth, donationController.getDonationById);
-router.put('/:id', auth, donationController.updateDonation);
-router.delete('/:id', auth, donationController.deleteDonation);
-router.post('/:id/assign', auth, donationController.assignVolunteer);
-router.post('/:id/complete', auth, donationController.completeDonation);
-router.put('/:id/status', auth, donationController.updateDonationStatus);
+router.get('/:id(\\d+)', auth, donationController.getDonationById);
+router.put('/:id(\\d+)', auth, donationController.updateDonation);
+router.delete('/:id(\\d+)', auth, donationController.deleteDonation);
+router.post('/:id(\\d+)/assign', auth, donationController.assignVolunteer);
+router.post('/:id(\\d+)/complete', auth, donationController.completeDonation);
+router.put('/:id(\\d+)/status', auth, donationController.updateDonationStatus);
 
 module.exports = router;

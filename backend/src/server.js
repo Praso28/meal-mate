@@ -1,124 +1,67 @@
-const express = require('express');
-const cors = require('cors');
-const dotenv = require('dotenv');
 const path = require('path');
-const morgan = require('morgan');
 const http = require('http');
 const socketIo = require('socket.io');
+require('dotenv').config({ path: path.join(__dirname, '../.env') });
 
-// Load environment variables
-dotenv.config({ path: path.join(__dirname, '../.env') });
-
-// Import utilities
 const logger = require('./utils/logger');
 const db = require('./utils/db');
+const { createApp, corsOptions } = require('./app');
+const { migrate } = require('./migrate');
+const { verifyToken } = require('./utils/auth');
 
-// Import middleware
-const { notFound, errorHandler } = require('./middleware/error');
+if (!process.env.JWT_SECRET) {
+  logger.error('JWT_SECRET is not set. Refusing to start.');
+  process.exit(1);
+}
+if (process.env.NODE_ENV === 'production' && process.env.JWT_SECRET.length < 32) {
+  logger.error('JWT_SECRET must be at least 32 characters in production.');
+  process.exit(1);
+}
 
-// Import routes
-const authRoutes = require('./routes/auth');
-const donationRoutes = require('./routes/donation');
-const foodBankRoutes = require('./routes/foodBank');
-const volunteerAssignmentRoutes = require('./routes/volunteerAssignment');
-const notificationRoutes = require('./routes/notification');
-const inventoryRoutes = require('./routes/inventory');
-const adminRoutes = require('./routes/admin');
-const dashboardRoutes = require('./routes/dashboard');
-const userRoutes = require('./routes/user');
-
-// Test database connection
-db.query('SELECT NOW()', [])
-  .then(() => {
-    logger.info('Connected to PostgreSQL database');
-  })
-  .catch(err => {
-    logger.error('Error connecting to the database:', err);
-  });
-
-// Initialize Express app
-const app = express();
+const app = createApp();
 const server = http.createServer(app);
 
-// Initialize Socket.io
 const io = socketIo(server, {
-  cors: {
-    origin: process.env.CORS_ORIGIN || 'http://localhost:5173',
-    methods: ['GET', 'POST'],
-    credentials: true
-  },
-  transports: ['polling', 'websocket'],
+  cors: { ...corsOptions, methods: ['GET', 'POST'] },
   path: '/socket.io/',
-  pingTimeout: 60000
 });
 
-// Socket.io connection handler
+// A socket joins its own user room only after proving who it is with its JWT.
 io.on('connection', (socket) => {
-  logger.info(`New client connected: ${socket.id}`);
-
-  // Join room based on user role and ID
-  socket.on('join', (userData) => {
-    if (userData && userData.id) {
-      const room = `user-${userData.id}`;
-      socket.join(room);
-      logger.info(`User ${userData.id} joined room: ${room}`);
+  socket.on('join', (payload) => {
+    try {
+      const token = (payload && payload.token) || socket.handshake.auth?.token;
+      const user = verifyToken(token);
+      socket.join(`user-${user.id}`);
+    } catch (err) {
+      socket.emit('error', 'Authentication failed');
     }
   });
-
-  // Handle disconnect
-  socket.on('disconnect', () => {
-    logger.info(`Client disconnected: ${socket.id}`);
-  });
 });
 
-// Make io accessible to routes
 app.set('io', io);
 
-// Middleware
-app.use(cors({
-  origin: process.env.CORS_ORIGIN || 'http://localhost:5173',
-  credentials: true
-}));
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
-
-// Logging middleware
-app.use(morgan('dev'));
-
-// Routes
-app.use('/api/auth', authRoutes);
-app.use('/api/donations', donationRoutes);
-app.use('/api/foodbanks', foodBankRoutes);
-app.use('/api/volunteer-assignments', volunteerAssignmentRoutes);
-app.use('/api/notifications', notificationRoutes);
-app.use('/api/inventory', inventoryRoutes);
-app.use('/api/admin', adminRoutes);
-app.use('/api/dashboard', dashboardRoutes);
-app.use('/api/users', userRoutes);
-
-// Basic route for testing
-app.get('/', (req, res) => {
-  res.json({
-    message: 'Welcome to MealMate API',
-    version: '1.0.0',
-    status: 'running'
+async function start() {
+  if (process.env.RUN_MIGRATIONS !== 'false') {
+    await migrate({ log: (m) => logger.info(m) });
+  }
+  const port = process.env.PORT || 3000;
+  server.listen(port, () => {
+    logger.info(`MealMate listening on port ${port} (${process.env.NODE_ENV || 'development'})`);
   });
+}
+
+function shutdown(signal) {
+  logger.info(`${signal} received, shutting down`);
+  io.close();
+  server.close(() => db.pool.end().finally(() => process.exit(0)));
+  setTimeout(() => process.exit(1), 10000).unref();
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('unhandledRejection', (err) => logger.error(`Unhandled rejection: ${err && err.message}`));
+
+start().catch((err) => {
+  logger.error(`Startup failed: ${err.message}`);
+  process.exit(1);
 });
-
-// Error handling middleware
-app.use(notFound);
-app.use(errorHandler);
-
-// Start server
-const port = process.env.PORT || 3000;
-server.listen(port, () => {
-  logger.info(`Server is running on port ${port}`);
-  logger.info(`Environment: ${process.env.NODE_ENV}`);
-});
-
-// Handle unhandled promise rejections
-process.on('unhandledRejection', (err) => {
-  logger.error('Unhandled Promise Rejection:', err);
-});
-
-module.exports = { app, server, io };

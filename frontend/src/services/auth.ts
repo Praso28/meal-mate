@@ -10,6 +10,13 @@ export interface RegisterData {
   email: string;
   password: string;
   role: 'donor' | 'volunteer' | 'foodbank';
+  phone?: string;
+  address?: string;
+  city?: string;
+  state?: string;
+  zip_code?: string;
+  organization_name?: string;
+  organization_type?: string;
 }
 
 export interface User {
@@ -17,6 +24,7 @@ export interface User {
   name: string;
   email: string;
   role: string;
+  is_active?: boolean;
   phone?: string;
   address?: string;
   city?: string;

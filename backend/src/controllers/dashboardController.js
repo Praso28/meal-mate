@@ -1,3 +1,4 @@
+const { serverError } = require('../utils/http');
 const Donation = require('../models/donation');
 const User = require('../models/user');
 const logger = require('../utils/logger');
@@ -73,6 +74,6 @@ exports.getDashboardStats = async (req, res) => {
     res.json(stats);
   } catch (error) {
     logger.error('Error getting dashboard stats:', error);
-    res.status(500).json({ error: error.message });
+    serverError(res, error);
   }
 };

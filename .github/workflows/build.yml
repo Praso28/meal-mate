@@ -1,10 +1,8 @@
 name: Build Electron App
 
+# Manual only until the desktop packaging is fixed (missing icons); see the
+# follow-up desktop PR, which turns the automatic triggers back on.
 on:
-  push:
-    branches: [ main ]
-  pull_request:
-    branches: [ main ]
   workflow_dispatch:
 
 jobs:

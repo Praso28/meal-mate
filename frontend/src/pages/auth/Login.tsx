@@ -149,25 +149,9 @@ const Login: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center justify-between">
-            <div className="flex items-center">
-              <input
-                id="remember-me"
-                name="remember-me"
-                type="checkbox"
-                className="h-4 w-4 text-orange-600 focus:ring-orange-500 border-gray-300 rounded"
-              />
-              <label htmlFor="remember-me" className="ml-2 block text-sm text-gray-900">
-                Remember me
-              </label>
-            </div>
-
-            <div className="text-sm">
-              <a href="#" className="font-medium text-orange-600 hover:text-orange-500">
-                Forgot your password?
-              </a>
-            </div>
-          </div>
+          <p className="text-sm text-gray-500">
+            Forgot your password? Ask a MealMate administrator to reset it.
+          </p>
 
           <div>
             <button

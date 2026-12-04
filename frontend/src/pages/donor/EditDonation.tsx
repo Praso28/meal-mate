@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useNotifications } from '../../context/NotificationContext';
 import { getDonationById, updateDonation, DonationFormData } from '../../services/donations';
+import { getFoodCategories } from '../../services/categories';
 
 interface FoodCategory {
   id: number;
@@ -34,22 +35,9 @@ const EditDonation: React.FC = () => {
   const { showToast } = useNotifications();
 
   useEffect(() => {
-    // In a real app, we would fetch categories from the API
-    // For now, we'll use mock data
-    setCategories([
-      { id: 1, name: 'Fruits' },
-      { id: 2, name: 'Vegetables' },
-      { id: 3, name: 'Grains' },
-      { id: 4, name: 'Protein' },
-      { id: 5, name: 'Dairy' },
-      { id: 6, name: 'Canned Goods' },
-      { id: 7, name: 'Dry Goods' },
-      { id: 8, name: 'Beverages' },
-      { id: 9, name: 'Snacks' },
-      { id: 10, name: 'Condiments' },
-      { id: 11, name: 'Baby Food' },
-      { id: 12, name: 'Other' }
-    ]);
+    getFoodCategories()
+      .then(setCategories)
+      .catch(() => showToast('error', 'Failed to load categories'));
 
     fetchDonation();
   }, [id]);

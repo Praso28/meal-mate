@@ -2,13 +2,15 @@ import React, { useState, useEffect } from 'react';
 import { useNotifications } from '../../context/NotificationContext';
 import api from '../../services/api';
 import { format } from 'date-fns';
+import { getFoodCategories, FoodCategory } from '../../services/categories';
 
 interface InventoryItem {
   id: number;
   foodbank_id: number;
   name: string;
   description: string;
-  category_id: number;
+  category_id: number | null;
+  category_name: string | null;
   quantity: number;
   unit: string;
   expiry_date: string | null;
@@ -25,7 +27,9 @@ const Inventory: React.FC = () => {
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [isLoading, setIsLoading] = useState(true);
   const [categories, setCategories] = useState<string[]>([]);
+  const [foodCategories, setFoodCategories] = useState<FoodCategory[]>([]);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
   const [newItem, setNewItem] = useState({
     name: '',
     description: '',
@@ -39,6 +43,9 @@ const Inventory: React.FC = () => {
 
   useEffect(() => {
     fetchInventory();
+    getFoodCategories()
+      .then(setFoodCategories)
+      .catch(() => showToast('error', 'Failed to load categories'));
   }, []);
 
   const fetchInventory = async () => {
@@ -48,7 +55,7 @@ const Inventory: React.FC = () => {
       setInventoryItems(response.data);
 
       // Extract unique categories
-      const uniqueCategories = Array.from(new Set(response.data.map(item => item.category_id.toString())));
+      const uniqueCategories = Array.from(new Set(response.data.map(item => item.category_name || 'Uncategorized')));
       setCategories(['All', ...uniqueCategories]);
     } catch (error) {
       console.error('Failed to fetch inventory:', error);
@@ -59,11 +66,13 @@ const Inventory: React.FC = () => {
   };
 
   const handleAddItem = () => {
+    setEditingId(null);
     setShowAddModal(true);
   };
 
   const closeAddModal = () => {
     setShowAddModal(false);
+    setEditingId(null);
     setNewItem({
       name: '',
       description: '',
@@ -86,31 +95,54 @@ const Inventory: React.FC = () => {
   const handleSubmitNewItem = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await api.post('/inventory', newItem);
-      showToast('success', 'Inventory item added successfully');
+      if (editingId) {
+        await api.put(`/inventory/${editingId}`, newItem);
+        showToast('success', 'Inventory item updated');
+      } else {
+        await api.post('/inventory', newItem);
+        showToast('success', 'Inventory item added successfully');
+      }
       closeAddModal();
       fetchInventory(); // Refresh the list
     } catch (error) {
-      console.error('Failed to add inventory item:', error);
-      showToast('error', 'Failed to add inventory item');
+      showToast('error', editingId ? 'Failed to update inventory item' : 'Failed to add inventory item');
     }
   };
 
   const handleEditItem = (id: number) => {
-    showToast('info', `Edit item ${id} functionality coming soon`);
+    const item = inventoryItems.find(i => i.id === id);
+    if (!item) return;
+    setNewItem({
+      name: item.name,
+      description: item.description || '',
+      category_id: item.category_id ?? 1,
+      quantity: Number(item.quantity),
+      unit: item.unit,
+      expiry_date: item.expiry_date ? item.expiry_date.slice(0, 10) : '',
+      storage_location: item.storage_location || ''
+    });
+    setEditingId(id);
+    setShowAddModal(true);
   };
 
-  const handleDeleteItem = (id: number) => {
-    showToast('info', `Delete item ${id} functionality coming soon`);
+  const handleDeleteItem = async (id: number) => {
+    const item = inventoryItems.find(i => i.id === id);
+    if (!window.confirm(`Delete ${item ? item.name : 'this item'} from inventory?`)) return;
+    try {
+      await api.delete(`/inventory/${id}`);
+      showToast('success', 'Inventory item deleted');
+      fetchInventory();
+    } catch (error) {
+      showToast('error', 'Failed to delete inventory item');
+    }
   };
 
   const filteredItems = inventoryItems.filter(item => {
     const matchesSearch = item.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                         item.description.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                         (item.description || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
                          (item.storage_location && item.storage_location.toLowerCase().includes(searchTerm.toLowerCase()));
 
-    // For now, we'll just use category_id as a string for matching
-    const matchesCategory = selectedCategory === 'All' || item.category_id.toString() === selectedCategory;
+    const matchesCategory = selectedCategory === 'All' || (item.category_name || 'Uncategorized') === selectedCategory;
 
     return matchesSearch && matchesCategory;
   });
@@ -262,7 +294,7 @@ const Inventory: React.FC = () => {
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
                       <span className="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-green-100 text-green-800">
-                        Category {item.category_id}
+                        {item.category_name || 'Uncategorized'}
                       </span>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
@@ -304,7 +336,7 @@ const Inventory: React.FC = () => {
       {showAddModal && (
         <div className="fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full flex items-center justify-center z-50">
           <div className="bg-white p-6 rounded-lg shadow-lg w-full max-w-md">
-            <h3 className="text-lg font-semibold mb-4">Add Inventory Item</h3>
+            <h3 className="text-lg font-semibold mb-4">{editingId ? 'Edit Inventory Item' : 'Add Inventory Item'}</h3>
             <form onSubmit={handleSubmitNewItem}>
               <div className="mb-4">
                 <label className="block text-sm font-medium text-gray-700 mb-2">Item Name</label>
@@ -338,13 +370,9 @@ const Inventory: React.FC = () => {
                   className="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-orange-500 focus:border-orange-500"
                   required
                 >
-                  <option value="1">Canned Goods</option>
-                  <option value="2">Grains</option>
-                  <option value="3">Breakfast</option>
-                  <option value="4">Spreads</option>
-                  <option value="5">Baking</option>
-                  <option value="6">Oils</option>
-                  <option value="7">Spices</option>
+                  {foodCategories.map(c => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
                 </select>
               </div>
 
@@ -411,7 +439,7 @@ const Inventory: React.FC = () => {
                   type="submit"
                   className="px-4 py-2 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-orange-600 hover:bg-orange-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-orange-500"
                 >
-                  Add Item
+                  {editingId ? 'Save Changes' : 'Add Item'}
                 </button>
               </div>
             </form>

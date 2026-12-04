@@ -19,6 +19,9 @@ export interface Donation {
   status: 'pending' | 'assigned' | 'in_transit' | 'completed' | 'cancelled';
   volunteer_id?: number;
   foodbank_id?: number;
+  donor_name?: string;
+  volunteer_name?: string | null;
+  foodbank_name?: string | null;
   created_at: string;
   updated_at: string;
   categories?: number[];

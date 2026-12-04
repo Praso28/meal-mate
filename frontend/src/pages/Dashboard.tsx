@@ -11,9 +11,64 @@ import {
   DashboardStats,
   DonationTrend
 } from '../services/dashboard';
+import { Link, useNavigate } from 'react-router-dom';
+import { getDonations, getVolunteerAssignments, Donation } from '../services/donations';
+import api from '../services/api';
+
+const STATUS_BADGE: Record<string, string> = {
+  pending: 'bg-yellow-100 text-yellow-800',
+  assigned: 'bg-blue-100 text-blue-800',
+  in_transit: 'bg-purple-100 text-purple-800',
+  completed: 'bg-green-100 text-green-800',
+  cancelled: 'bg-gray-100 text-gray-700',
+};
+
+// Shows the latest few donations from a loader, or a friendly empty message.
+const RecentDonations: React.FC<{ load: () => Promise<Donation[]>; empty: string }> = ({ load, empty }) => {
+  const [items, setItems] = useState<Donation[] | null>(null);
+  useEffect(() => {
+    load().then(d => setItems(d.slice(0, 5))).catch(() => setItems([]));
+  }, []);
+  if (items === null) return <p className="text-gray-500">Loading...</p>;
+  if (items.length === 0) return <p className="text-gray-500">{empty}</p>;
+  return (
+    <ul className="divide-y divide-gray-100">
+      {items.map(d => (
+        <li key={d.id} className="py-2 flex items-center justify-between text-sm">
+          <span className="text-gray-900 truncate mr-4">{d.title}</span>
+          <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${STATUS_BADGE[d.status] || ''}`}>
+            {d.status.replace('_', ' ')}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+};
+
+interface StockItem { id: number; name: string; quantity: string; unit: string; }
+
+const LowStockList: React.FC = () => {
+  const [items, setItems] = useState<StockItem[] | null>(null);
+  useEffect(() => {
+    api.get<StockItem[]>('/inventory/low-stock').then(r => setItems(r.data.slice(0, 5))).catch(() => setItems([]));
+  }, []);
+  if (items === null) return <p className="text-gray-500">Loading...</p>;
+  if (items.length === 0) return <p className="text-gray-500">All items are above their minimum stock level.</p>;
+  return (
+    <ul className="divide-y divide-gray-100">
+      {items.map(i => (
+        <li key={i.id} className="py-2 flex justify-between text-sm">
+          <span className="text-gray-900">{i.name}</span>
+          <span className="text-red-600 font-medium">{Number(i.quantity)} {i.unit} left</span>
+        </li>
+      ))}
+    </ul>
+  );
+};
 
 const Dashboard: React.FC = () => {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const { showToast } = useNotifications();
   const [stats, setStats] = useState<DashboardStats>({
     totalDonations: 0,
@@ -132,8 +187,11 @@ const Dashboard: React.FC = () => {
           </div>
 
           <div className="bg-white rounded-lg shadow p-6">
-            <h3 className="text-lg font-semibold mb-4">Recent Activity</h3>
-            <p className="text-gray-500">Activity feed will be displayed here</p>
+            <div className="flex justify-between items-center mb-4">
+              <h3 className="text-lg font-semibold">Recent Donations</h3>
+              <Link to="/admin/donations" className="text-orange-500 hover:text-orange-700">View All</Link>
+            </div>
+            <RecentDonations load={() => getDonations()} empty="No donations yet." />
           </div>
         </>
       )}
@@ -161,13 +219,13 @@ const Dashboard: React.FC = () => {
             <div className="flex justify-between items-center mb-4">
               <h3 className="text-lg font-semibold">Recent Donations</h3>
               <button
-                onClick={() => window.location.href = '/donations'}
+                onClick={() => navigate('/donations')}
                 className="text-orange-500 hover:text-orange-700"
               >
                 View All
               </button>
             </div>
-            <p className="text-gray-500">Your recent donations will be displayed here</p>
+            <RecentDonations load={() => getDonations()} empty="You haven't made any donations yet." />
           </div>
         </>
       )}
@@ -195,13 +253,16 @@ const Dashboard: React.FC = () => {
             <div className="flex justify-between items-center mb-4">
               <h3 className="text-lg font-semibold">Upcoming Assignments</h3>
               <button
-                onClick={() => window.location.href = '/assignments'}
+                onClick={() => navigate('/assignments')}
                 className="text-orange-500 hover:text-orange-700"
               >
                 View All
               </button>
             </div>
-            <p className="text-gray-500">Your upcoming assignments will be displayed here</p>
+            <RecentDonations
+              load={async () => (await getVolunteerAssignments()).filter(d => d.status === 'assigned' || d.status === 'in_transit')}
+              empty="No active assignments. Check Available Donations to claim one."
+            />
           </div>
         </>
       )}
@@ -229,21 +290,21 @@ const Dashboard: React.FC = () => {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div className="bg-white rounded-lg shadow p-6">
               <div className="flex justify-between items-center mb-4">
-                <h3 className="text-lg font-semibold">Inventory Status</h3>
+                <h3 className="text-lg font-semibold">Low Stock</h3>
                 <button
-                  onClick={() => window.location.href = '/inventory'}
+                  onClick={() => navigate('/inventory')}
                   className="text-orange-500 hover:text-orange-700"
                 >
                   View Inventory
                 </button>
               </div>
-              <p className="text-gray-500">Inventory chart will be displayed here</p>
+              <LowStockList />
             </div>
             <div className="bg-white rounded-lg shadow p-6">
               <div className="flex justify-between items-center mb-4">
                 <h3 className="text-lg font-semibold">Incoming Donations</h3>
                 <button
-                  onClick={() => window.location.href = '/incoming-donations'}
+                  onClick={() => navigate('/incoming-donations')}
                   className="text-orange-500 hover:text-orange-700"
                 >
                   View All
