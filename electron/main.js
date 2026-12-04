@@ -1,198 +1,231 @@
-const { app, BrowserWindow, ipcMain } = require('electron');
-const path = require('path');
-const isDev = require('electron-is-dev');
-const log = require('electron-log');
-const { autoUpdater } = require('electron-updater');
-const { spawn } = require('child_process');
+/**
+ * MealMate desktop app.
+ *
+ * Packaged: starts the bundled API (which also serves the built frontend) on a
+ * free local port and opens it in a window. The API needs a PostgreSQL
+ * database; the first run shows a setup screen that asks for its connection
+ * string and an admin account.
+ *
+ * Development (`npm start` at the repo root): the backend and the Vite dev
+ * server run separately and the window loads http://localhost:5173.
+ */
+const { app, BrowserWindow, ipcMain, shell } = require('electron');
+const { fork } = require('child_process');
+const crypto = require('crypto');
 const fs = require('fs');
+const http = require('http');
+const net = require('net');
+const path = require('path');
+const log = require('electron-log');
 
-// Configure logging
 log.transports.file.level = 'info';
-autoUpdater.logger = log;
 
-// Keep a global reference of the window object to prevent garbage collection
-let mainWindow;
-let backendProcess;
+const isDev = !app.isPackaged;
+const configPath = () => path.join(app.getPath('userData'), 'config.json');
 
-// Function to start the backend server
-function startBackendServer() {
-  log.info('Starting backend server...');
+let mainWindow = null;
+let backend = null;
 
-  // Get the path to the backend directory
-  const backendPath = isDev
-    ? path.join(__dirname, '../backend')
-    : path.join(process.resourcesPath, 'backend');
+function readConfig() {
+  try {
+    return JSON.parse(fs.readFileSync(configPath(), 'utf8'));
+  } catch {
+    return {};
+  }
+}
 
-  log.info(`Backend path: ${backendPath}`);
+function writeConfig(config) {
+  fs.mkdirSync(path.dirname(configPath()), { recursive: true });
+  fs.writeFileSync(configPath(), JSON.stringify(config, null, 2), { mode: 0o600 });
+}
 
-  // Check if the backend directory exists
-  if (!fs.existsSync(backendPath)) {
-    log.error(`Backend directory not found: ${backendPath}`);
-    return null;
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.on('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const { port } = srv.address();
+      srv.close(() => resolve(port));
+    });
+  });
+}
+
+function waitForHealth(port, child, timeoutMs = 30000) {
+  const deadline = Date.now() + timeoutMs;
+  return new Promise((resolve, reject) => {
+    let exited = false;
+    child.once('exit', (code) => {
+      exited = true;
+      reject(new Error(`The MealMate server stopped (exit code ${code}). Check the database connection.`));
+    });
+    const attempt = () => {
+      if (exited) return;
+      const req = http.get({ host: '127.0.0.1', port, path: '/api/health', timeout: 2000 }, (res) => {
+        res.resume();
+        if (res.statusCode === 200) return resolve();
+        retry();
+      });
+      req.on('error', retry);
+      req.on('timeout', () => req.destroy());
+    };
+    const retry = () => {
+      if (exited) return;
+      if (Date.now() > deadline) return reject(new Error('The MealMate server did not start in time.'));
+      setTimeout(attempt, 500);
+    };
+    attempt();
+  });
+}
+
+/**
+ * Starts the bundled API with Electron's own Node runtime, so users don't need
+ * Node.js installed. Resolves with the port once /api/health answers.
+ */
+async function startBackend(config, firstRunAdmin) {
+  const backendDir = path.join(process.resourcesPath, 'backend');
+  const port = await freePort();
+  const env = {
+    ...process.env,
+    NODE_ENV: 'production',
+    PORT: String(port),
+    DATABASE_URL: config.databaseUrl,
+    JWT_SECRET: config.jwtSecret,
+    FRONTEND_DIST: path.join(process.resourcesPath, 'frontend-dist'),
+    CORS_ORIGIN: `http://127.0.0.1:${port}`,
+  };
+  if (firstRunAdmin) {
+    env.ADMIN_EMAIL = firstRunAdmin.email;
+    env.ADMIN_PASSWORD = firstRunAdmin.password;
   }
 
-  // Start the backend server
-  const nodeExecutable = process.platform === 'win32' ? 'node.exe' : 'node';
+  log.info(`Starting backend on port ${port}`);
+  const child = fork(path.join(backendDir, 'src', 'server.js'), [], { cwd: backendDir, env, silent: true });
+  child.stdout.on('data', (d) => log.info(`backend: ${String(d).trim()}`));
+  child.stderr.on('data', (d) => log.error(`backend: ${String(d).trim()}`));
 
-  // In development, use nodemon for hot reloading
-  if (isDev) {
-    backendProcess = spawn('npm', ['run', 'dev'], {
-      cwd: backendPath,
-      shell: true,
-      env: process.env
-    });
-  } else {
-    // In production, use node directly
-    backendProcess = spawn(nodeExecutable, ['src/server.js'], {
-      cwd: backendPath,
-      shell: true,
-      env: {
-        ...process.env,
-        PORT: 3000,
-        NODE_ENV: 'production'
-      }
-    });
+  try {
+    await waitForHealth(port, child);
+  } catch (err) {
+    child.kill();
+    throw err;
   }
-
-  // Log backend output
-  backendProcess.stdout.on('data', (data) => {
-    log.info(`Backend: ${data}`);
+  child.on('exit', (code) => {
+    log.warn(`Backend exited with code ${code}`);
+    backend = null;
   });
+  backend = child;
+  return port;
+}
 
-  backendProcess.stderr.on('data', (data) => {
-    log.error(`Backend error: ${data}`);
-  });
-
-  backendProcess.on('close', (code) => {
-    log.info(`Backend process exited with code ${code}`);
-    backendProcess = null;
-  });
-
-  return backendProcess;
+function stopBackend() {
+  if (backend) {
+    backend.kill();
+    backend = null;
+  }
 }
 
 function createWindow() {
-  // Create the browser window
   mainWindow = new BrowserWindow({
-    width: 1200,
-    height: 800,
+    width: 1280,
+    height: 860,
+    minWidth: 900,
+    minHeight: 600,
+    show: false,
+    icon: path.join(__dirname, '../resources/icon.png'),
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
-      preload: path.join(__dirname, 'preload.js')
-    }
+      sandbox: true,
+      preload: path.join(__dirname, 'preload.js'),
+    },
   });
+  mainWindow.once('ready-to-show', () => mainWindow.show());
+  mainWindow.on('closed', () => { mainWindow = null; });
 
-  // Disable Content Security Policy for development
-  // In a production app, you would want to set a proper CSP
-  if (isDev) {
-    mainWindow.webContents.session.webRequest.onHeadersReceived((details, callback) => {
-      callback({ responseHeaders: { ...details.responseHeaders } });
-    });
-  }
-
-  // Load the app
-  const startUrl = isDev
-    ? 'http://localhost:5173' // Vite dev server URL
-    : `file://${path.join(__dirname, '../frontend/dist/index.html').replace(/\\/g, '/')}`;
-
-  mainWindow.loadURL(startUrl);
-
-  // Open DevTools for debugging
-  mainWindow.webContents.openDevTools();
-
-  // Handle window being closed
-  mainWindow.on('closed', () => {
-    mainWindow = null;
+  // Open external links (GitHub, mailto) in the default browser, not in the app.
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^(https?|mailto):/.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
   });
 }
 
-// Create window when Electron is ready
-app.whenReady().then(() => {
-  // In development mode, we'll start the backend server separately
-  if (!isDev) {
-    startBackendServer();
+function showSetup(error) {
+  const query = error ? { error } : {};
+  mainWindow.loadFile(path.join(__dirname, 'setup.html'), { query });
+}
 
-    // Wait a moment for the backend to start before creating the window
-    setTimeout(() => {
-      createWindow();
-    }, 2000); // 2 seconds delay
-  } else {
-    // In development mode, create the window immediately
-    createWindow();
+async function launch(firstRunAdmin) {
+  const config = readConfig();
+  if (!config.jwtSecret) {
+    config.jwtSecret = crypto.randomBytes(48).toString('base64');
+    writeConfig(config);
   }
+  if (!config.databaseUrl) return showSetup();
 
-  // On macOS, recreate window when dock icon is clicked and no windows are open
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow();
+  try {
+    const port = await startBackend(config, firstRunAdmin);
+    await mainWindow.loadURL(`http://127.0.0.1:${port}/`);
+  } catch (err) {
+    log.error(err.message);
+    showSetup(err.message);
+  }
+}
+
+// Only the local setup page (not the web app) may read or change the database settings.
+function isSetupPage(event) {
+  return event.senderFrame && event.senderFrame.url.startsWith('file://');
+}
+
+// The setup screen sends the database connection string (and on first run an admin account).
+ipcMain.handle('setup:save', async (event, { databaseUrl, adminEmail, adminPassword }) => {
+  if (!isSetupPage(event)) return { ok: false, error: 'Not allowed' };
+  if (!/^postgres(ql)?:\/\//.test(databaseUrl || '')) {
+    return { ok: false, error: 'Enter a connection string that starts with postgres:// or postgresql://' };
+  }
+  if (adminEmail && (!adminPassword || adminPassword.length < 8)) {
+    return { ok: false, error: 'The admin password must be at least 8 characters.' };
+  }
+  writeConfig({ ...readConfig(), databaseUrl });
+  stopBackend();
+  launch(adminEmail ? { email: adminEmail, password: adminPassword } : null);
+  return { ok: true };
+});
+
+ipcMain.handle('setup:current', (event) => (isSetupPage(event) ? { databaseUrl: readConfig().databaseUrl || '' } : {}));
+ipcMain.handle('app:version', () => app.getVersion());
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
     }
   });
-});
 
-// Quit when all windows are closed, except on macOS
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    app.quit();
-  }
-});
-
-// Clean up the backend process when the app is about to quit
-app.on('before-quit', () => {
-  log.info('Cleaning up before quit...');
-
-  if (backendProcess) {
-    log.info('Terminating backend process...');
-
-    // Kill the backend process
-    if (process.platform === 'win32') {
-      // On Windows, we need to kill the process tree
-      spawn('taskkill', ['/pid', backendProcess.pid, '/f', '/t'], { shell: true });
+  app.whenReady().then(() => {
+    createWindow();
+    if (isDev) {
+      mainWindow.loadURL('http://localhost:5173');
+      mainWindow.webContents.openDevTools({ mode: 'detach' });
     } else {
-      // On Unix-like systems, we can just kill the process group
-      backendProcess.kill('SIGTERM');
+      launch();
     }
 
-    backendProcess = null;
-  }
-});
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        createWindow();
+        if (isDev) mainWindow.loadURL('http://localhost:5173');
+        else launch();
+      }
+    });
+  });
 
-// Auto-update handling
-autoUpdater.on('checking-for-update', () => {
-  log.info('Checking for update...');
-});
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit();
+  });
 
-autoUpdater.on('update-available', (info) => {
-  log.info('Update available:', info);
-});
-
-autoUpdater.on('update-not-available', (info) => {
-  log.info('Update not available:', info);
-});
-
-autoUpdater.on('error', (err) => {
-  log.error('Error in auto-updater:', err);
-});
-
-autoUpdater.on('download-progress', (progressObj) => {
-  let logMessage = `Download speed: ${progressObj.bytesPerSecond}`;
-  logMessage = `${logMessage} - Downloaded ${progressObj.percent}%`;
-  logMessage = `${logMessage} (${progressObj.transferred}/${progressObj.total})`;
-  log.info(logMessage);
-});
-
-autoUpdater.on('update-downloaded', (info) => {
-  log.info('Update downloaded:', info);
-});
-
-// Check for updates
-app.on('ready', () => {
-  if (!isDev) {
-    autoUpdater.checkForUpdatesAndNotify();
-  }
-});
-
-// IPC handlers for communication between renderer and main process
-ipcMain.handle('get-app-version', () => {
-  return app.getVersion();
-});
+  app.on('before-quit', stopBackend);
+}

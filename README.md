@@ -20,7 +20,7 @@ Everyone gets real-time notifications as donations move along.
 | Frontend | React 18, TypeScript, Vite, Tailwind CSS |
 | Backend | Node.js, Express, Socket.IO, JWT auth |
 | Database | PostgreSQL |
-| Desktop | Electron wrapper (see [Desktop app](#desktop-app)) |
+| Desktop | Electron (see [Desktop app](#desktop-app)) |
 
 In production the Express server also serves the built frontend, so the whole web app is one service plus a Postgres database.
 
@@ -123,14 +123,29 @@ All endpoints are under `/api` and, apart from auth, health and demo info, need 
 
 ## Desktop app
 
-An Electron wrapper lives in `electron/`. It still needs a PostgreSQL server on the user's machine. Packaging is being fixed in a follow-up change.
+MealMate also ships as a desktop app (Windows installer, plus macOS and Linux builds from the same config). It bundles the API and the frontend, so users don't need Node.js. It does need a PostgreSQL database: on first launch a setup screen asks for the connection string (a local server or a hosted one such as Neon) and an admin account. Settings are saved in the app's user data folder.
+
+**Download:** installers are attached to each [GitHub release](https://github.com/Praso28/meal-mate/releases). Every CI run also uploads the Windows installer as the `MealMate-Windows` artifact. The installer is not code-signed, so Windows SmartScreen shows a warning the first time it runs.
+
+Build it yourself:
+
+```bash
+npm install          # desktop tooling at the repo root
+npm run dist:win     # Windows installer in dist/ (run on Windows)
+npm run dist:linux   # Linux AppImage
+```
+
+For development, `npm start` at the repo root runs the API, the Vite dev server and Electron together (set up `backend/.env` first).
+
+To publish a release, push a tag such as `v1.0.0`. CI builds the installer and attaches it to the release.
 
 ## Project structure
 
 ```
 backend/   Express API, models, migrations (src/migrate.js, src/db-schema.sql), tests
 frontend/  React app (src/pages, src/components, src/services)
-electron/  Desktop wrapper
+electron/  Desktop app (main process, first-run setup screen)
+resources/ App icon
 docs/      Database schema exports (CSV)
 ```
 

@@ -43,6 +43,8 @@ function createApp() {
           ...helmet.contentSecurityPolicy.getDefaultDirectives(),
           'img-src': ["'self'", 'data:', 'https:'],
           'connect-src': ["'self'", 'ws:', 'wss:', ...allowedOrigins],
+          // HTTPS hosts already redirect; the desktop app serves plain http on 127.0.0.1.
+          'upgrade-insecure-requests': null,
         },
       },
     })
