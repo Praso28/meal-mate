@@ -11,7 +11,7 @@ MealMate connects food donors with volunteers and food banks so surplus food rea
 
 Everyone gets real-time notifications as donations move along.
 
-**Live demo:** _coming soon_
+**Live demo:** https://meal-mate-p2t3.onrender.com (free hosting, so the first load after a quiet period can take up to a minute)
 
 ## Tech stack
 
