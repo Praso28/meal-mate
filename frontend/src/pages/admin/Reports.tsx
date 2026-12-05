@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNotifications } from '../../context/NotificationContext';
-import { getDonationStats, getUserStats } from '../../services/admin';
+import { getDonationStats, getUserStats, getLeaderboard, Leaderboard } from '../../services/admin';
 
 interface DonationStats {
   total_donations: number;
@@ -20,6 +20,7 @@ interface UserStats {
 const Reports: React.FC = () => {
   const [donationStats, setDonationStats] = useState<DonationStats | null>(null);
   const [userStats, setUserStats] = useState<UserStats | null>(null);
+  const [leaderboard, setLeaderboard] = useState<Leaderboard | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const { showToast } = useNotifications();
 
@@ -27,12 +28,14 @@ const Reports: React.FC = () => {
     const fetchStats = async () => {
       setIsLoading(true);
       try {
-        const [donationData, userData] = await Promise.all([
+        const [donationData, userData, leaders] = await Promise.all([
           getDonationStats(),
-          getUserStats()
+          getUserStats(),
+          getLeaderboard()
         ]);
         setDonationStats(donationData);
         setUserStats(userData);
+        setLeaderboard(leaders);
       } catch (error) {
         console.error('Failed to fetch statistics:', error);
         showToast('error', 'Failed to load statistics');
@@ -45,8 +48,49 @@ const Reports: React.FC = () => {
   }, []);
 
   const handleExportCSV = () => {
-    showToast('info', 'Export functionality is not yet implemented');
+    if (!donationStats || !userStats) return;
+    const rows: (string | number)[][] = [
+      ['Metric', 'Value'],
+      ['Total donations', donationStats.total_donations],
+      ['Pending donations', donationStats.pending_donations],
+      ['Completed donations', donationStats.completed_donations],
+      ['In progress donations', donationStats.in_progress_donations],
+      ['Total users', userStats.total_users],
+      ['Donors', userStats.donor_count],
+      ['Volunteers', userStats.volunteer_count],
+      ['Food banks', userStats.foodbank_count],
+      ['Admins', userStats.admin_count],
+      [],
+      ['Top donors', 'Donations'],
+      ...(leaderboard?.topDonors.map(d => [d.name, d.donations]) ?? []),
+      [],
+      ['Top volunteers', 'Completed deliveries'],
+      ...(leaderboard?.topVolunteers.map(v => [v.name, v.completed]) ?? []),
+    ];
+    const csv = rows
+      .map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(','))
+      .join('\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `mealmate-report-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
   };
+
+  const renderLeaders = (items: { id: number; name: string; value: number }[], unit: string) =>
+    items.length === 0 ? (
+      <div className="px-4 py-5 text-center text-gray-500">No data yet.</div>
+    ) : (
+      <ul className="divide-y divide-gray-200">
+        {items.map((item, i) => (
+          <li key={item.id} className="px-4 py-3 flex justify-between text-sm">
+            <span className="text-gray-900">{i + 1}. {item.name}</span>
+            <span className="text-gray-500">{item.value} {unit}</span>
+          </li>
+        ))}
+      </ul>
+    );
 
   return (
     <div>
@@ -170,9 +214,7 @@ const Reports: React.FC = () => {
             </p>
           </div>
           <div className="border-t border-gray-200">
-            <div className="px-4 py-5 text-center text-gray-500">
-              This feature is not yet implemented.
-            </div>
+            {renderLeaders((leaderboard?.topDonors ?? []).map(d => ({ id: d.id, name: d.name, value: d.donations })), 'donations')}
           </div>
         </div>
 
@@ -184,9 +226,7 @@ const Reports: React.FC = () => {
             </p>
           </div>
           <div className="border-t border-gray-200">
-            <div className="px-4 py-5 text-center text-gray-500">
-              This feature is not yet implemented.
-            </div>
+            {renderLeaders((leaderboard?.topVolunteers ?? []).map(v => ({ id: v.id, name: v.name, value: v.completed })), 'delivered')}
           </div>
         </div>
       </div>

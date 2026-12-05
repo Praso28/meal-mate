@@ -18,26 +18,7 @@ const AvailableDonations: React.FC = () => {
     setIsLoading(true);
     try {
       const data = await getDonations('pending');
-      // Check if data is an array
-      if (Array.isArray(data)) {
-        setDonations(data);
-      } else if (data && typeof data === 'object') {
-        // If data is an object with donations property
-        if (Array.isArray(data.donations)) {
-          setDonations(data.donations);
-        } else if (data.data && Array.isArray(data.data)) {
-          // If data has a data property that is an array
-          setDonations(data.data);
-        } else {
-          // If we can't find an array, set empty array
-          console.error('Unexpected response format:', data);
-          setDonations([]);
-        }
-      } else {
-        // If data is neither an array nor an object, set empty array
-        console.error('Unexpected response format:', data);
-        setDonations([]);
-      }
+      setDonations(Array.isArray(data) ? data : []);
     } catch (error) {
       console.error('Failed to fetch donations:', error);
       showToast('error', 'Failed to fetch donations');

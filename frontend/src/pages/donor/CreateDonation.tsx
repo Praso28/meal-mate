@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useNotifications } from '../../context/NotificationContext';
 import { createDonation, DonationFormData } from '../../services/donations';
 import { getAllFoodbanks } from '../../services/users';
+import { getFoodCategories } from '../../services/categories';
 
 interface FoodCategory {
   id: number;
@@ -41,44 +42,19 @@ const CreateDonation: React.FC = () => {
   const { showToast } = useNotifications();
 
   useEffect(() => {
-    // In a real app, we would fetch categories from the API
-    // For now, we'll use mock data
-    setCategories([
-      { id: 1, name: 'Fruits' },
-      { id: 2, name: 'Vegetables' },
-      { id: 3, name: 'Grains' },
-      { id: 4, name: 'Protein' },
-      { id: 5, name: 'Dairy' },
-      { id: 6, name: 'Canned Goods' },
-      { id: 7, name: 'Dry Goods' },
-      { id: 8, name: 'Beverages' },
-      { id: 9, name: 'Snacks' },
-      { id: 10, name: 'Condiments' },
-      { id: 11, name: 'Baby Food' },
-      { id: 12, name: 'Other' }
-    ]);
-
-    // Fetch foodbanks from the API
-    const fetchFoodbanks = async () => {
+    const load = async () => {
       try {
-        // For now, we'll use mock foodbanks data
-        setFoodbanks([
-          { id: 4, name: 'Community Food Bank', email: 'foodbank@example.com' },
-          { id: 5, name: 'City Food Bank', email: 'cityfoodbank@example.com' }
-        ]);
-
-        // Set default foodbank
-        setFormData(prev => ({
-          ...prev,
-          foodbank_id: 4 // Default to the first foodbank
-        }));
+        const [cats, banks] = await Promise.all([getFoodCategories(), getAllFoodbanks()]);
+        setCategories(cats);
+        setFoodbanks(banks);
+        if (banks.length > 0) {
+          setFormData(prev => ({ ...prev, foodbank_id: prev.foodbank_id ?? banks[0].id }));
+        }
       } catch (error) {
-        console.error('Error fetching foodbanks:', error);
-        showToast('error', 'Failed to load foodbanks');
+        showToast('error', 'Failed to load food banks and categories');
       }
     };
-
-    fetchFoodbanks();
+    load();
   }, []);
 
   const handleChange = (

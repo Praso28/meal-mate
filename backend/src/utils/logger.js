@@ -13,8 +13,8 @@ const levels = {
 // Define log level based on environment
 const level = () => {
   const env = process.env.NODE_ENV || 'development';
-  const isDevelopment = env === 'development';
-  return isDevelopment ? 'debug' : 'warn';
+  if (env === 'development') return 'debug';
+  return env === 'production' ? 'http' : 'warn';
 };
 
 // Define colors for each level
@@ -45,11 +45,16 @@ const fileFormat = winston.format.combine(
 );
 
 // Define the transports
+// Containers and hosted platforms collect stdout, so production and tests log
+// to the console only. Local development also writes log files.
+const writeFiles = !['production', 'test'].includes(process.env.NODE_ENV);
 const transports = [
-  // Console transport
   new winston.transports.Console({
     format: consoleFormat,
+    silent: process.env.NODE_ENV === 'test',
   }),
+];
+if (writeFiles) transports.push(
   // Error log file transport
   new winston.transports.File({
     filename: path.join('logs', 'error.log'),
@@ -61,7 +66,7 @@ const transports = [
     filename: path.join('logs', 'combined.log'),
     format: fileFormat,
   }),
-];
+);
 
 // Create the logger
 const logger = winston.createLogger({

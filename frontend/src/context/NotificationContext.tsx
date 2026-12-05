@@ -33,8 +33,9 @@ export const NotificationProvider: React.FC<{ children: ReactNode }> = ({ childr
     if (isAuthenticated && user) {
       try {
         // Connect to socket server
-        // Remove '/api' from the URL for Socket.IO connection
-        const socketUrl = (import.meta.env.VITE_API_URL || 'http://localhost:3000/api').replace('/api', '');
+        // Same origin by default; a separate API host comes from VITE_API_URL.
+        const apiUrl = import.meta.env.VITE_API_URL as string | undefined;
+        const socketUrl = apiUrl && /^https?:/.test(apiUrl) ? new URL(apiUrl).origin : undefined;
 
         // Create socket instance with error handling
         const socketInstance = io(socketUrl, {
@@ -51,7 +52,7 @@ export const NotificationProvider: React.FC<{ children: ReactNode }> = ({ childr
         socketInstance.on('connect', () => {
           console.log('Socket connected successfully');
           // Join user-specific room
-          socketInstance.emit('join', { id: user.id, role: user.role });
+          socketInstance.emit('join', { token: localStorage.getItem('token') });
         });
 
         // Listen for new notifications

@@ -1,3 +1,4 @@
+const { serverError } = require('../utils/http');
 const User = require('../models/user');
 const Donation = require('../models/donation');
 const logger = require('../utils/logger');
@@ -13,7 +14,7 @@ exports.getUsers = async (req, res) => {
     res.json(users);
   } catch (error) {
     logger.error('Error getting users:', error);
-    res.status(500).json({ error: error.message });
+    serverError(res, error);
   }
 };
 
@@ -31,7 +32,7 @@ exports.getUserById = async (req, res) => {
     res.json(user);
   } catch (error) {
     logger.error('Error getting user by ID:', error);
-    res.status(500).json({ error: error.message });
+    serverError(res, error);
   }
 };
 
@@ -43,6 +44,16 @@ exports.getUserById = async (req, res) => {
 exports.createUser = async (req, res) => {
   try {
     const { email, password, name, role, phone, address, city, state, zip_code } = req.body;
+
+    if (!email || !password || !name || !role) {
+      return res.status(400).json({ error: 'Name, email, password and role are required' });
+    }
+    if (String(password).length < 8) {
+      return res.status(400).json({ error: 'Password must be at least 8 characters' });
+    }
+    if (!User.VALID_ROLES.includes(role)) {
+      return res.status(400).json({ error: 'Invalid role' });
+    }
 
     // Check if email already exists
     const existingUser = await User.findByEmail(email);
@@ -66,7 +77,7 @@ exports.createUser = async (req, res) => {
     res.status(201).json(user);
   } catch (error) {
     logger.error('Error creating user:', error);
-    res.status(500).json({ error: error.message });
+    serverError(res, error);
   }
 };
 
@@ -86,7 +97,18 @@ exports.updateUser = async (req, res) => {
     }
 
     // Update user
-    const updatedUser = await User.update(req.params.id, {
+    if (Number(req.params.id) === req.user.id && (role && role !== 'admin' || is_active === false)) {
+      return res.status(400).json({ error: 'You cannot remove your own admin access' });
+    }
+
+    if (req.body.password !== undefined && req.body.password !== '') {
+      if (String(req.body.password).length < 8) {
+        return res.status(400).json({ error: 'Password must be at least 8 characters' });
+      }
+      await User.updatePassword(req.params.id, String(req.body.password));
+    }
+
+    const updatedUser = await User.adminUpdate(req.params.id, {
       name,
       email,
       role,
@@ -101,7 +123,7 @@ exports.updateUser = async (req, res) => {
     res.json(updatedUser);
   } catch (error) {
     logger.error('Error updating user:', error);
-    res.status(500).json({ error: error.message });
+    serverError(res, error);
   }
 };
 
@@ -118,13 +140,19 @@ exports.deleteUser = async (req, res) => {
       return res.status(404).json({ error: 'User not found' });
     }
 
-    // Delete user
+    if (Number(req.params.id) === req.user.id) {
+      return res.status(400).json({ error: 'You cannot delete your own account' });
+    }
+
     await User.delete(req.params.id);
 
     res.json({ message: 'User deleted successfully' });
   } catch (error) {
+    if (error.code === '23503') {
+      return res.status(409).json({ error: 'This user has donations or inventory on record. Deactivate the account instead.' });
+    }
     logger.error('Error deleting user:', error);
-    res.status(500).json({ error: error.message });
+    serverError(res, error);
   }
 };
 
@@ -148,7 +176,7 @@ exports.getDonations = async (req, res) => {
     res.json(donations);
   } catch (error) {
     logger.error('Error getting donations:', error);
-    res.status(500).json({ error: error.message });
+    serverError(res, error);
   }
 };
 
@@ -163,7 +191,7 @@ exports.getDonationStats = async (req, res) => {
     res.json(stats);
   } catch (error) {
     logger.error('Error getting donation stats:', error);
-    res.status(500).json({ error: error.message });
+    serverError(res, error);
   }
 };
 
@@ -178,7 +206,7 @@ exports.getUserStats = async (req, res) => {
     res.json(stats);
   } catch (error) {
     logger.error('Error getting user stats:', error);
-    res.status(500).json({ error: error.message });
+    serverError(res, error);
   }
 };
 
@@ -209,6 +237,71 @@ exports.getAdminStats = async (req, res) => {
     res.json(stats);
   } catch (error) {
     logger.error('Error getting admin stats:', error);
-    res.status(500).json({ error: error.message });
+    serverError(res, error);
+  }
+};
+
+const db = require('../config/db');
+const SETTING_KEYS = ['system_name', 'contact_email', 'max_donation_days'];
+
+/**
+ * Application settings stored in the settings table.
+ */
+exports.getSettings = async (req, res) => {
+  try {
+    const { rows } = await db.query('SELECT key, value FROM settings WHERE key = ANY($1)', [SETTING_KEYS]);
+    res.json(Object.fromEntries(rows.map((r) => [r.key, r.value])));
+  } catch (error) {
+    serverError(res, error);
+  }
+};
+
+exports.updateSettings = async (req, res) => {
+  try {
+    const updates = {};
+    for (const key of SETTING_KEYS) if (req.body[key] !== undefined) updates[key] = String(req.body[key]).trim();
+    if (updates.system_name !== undefined && (!updates.system_name || updates.system_name.length > 100)) {
+      return res.status(400).json({ error: 'Application name is required (up to 100 characters)' });
+    }
+    if (updates.contact_email !== undefined && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(updates.contact_email)) {
+      return res.status(400).json({ error: 'Support email must be a valid email address' });
+    }
+    if (updates.max_donation_days !== undefined) {
+      const days = Number(updates.max_donation_days);
+      if (!Number.isInteger(days) || days < 1 || days > 90) {
+        return res.status(400).json({ error: 'Maximum donation days must be between 1 and 90' });
+      }
+    }
+    for (const [key, value] of Object.entries(updates)) {
+      await db.query(
+        `INSERT INTO settings (key, value) VALUES ($1, $2)
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = CURRENT_TIMESTAMP`,
+        [key, value]
+      );
+    }
+    return exports.getSettings(req, res);
+  } catch (error) {
+    serverError(res, error);
+  }
+};
+
+/**
+ * Top donors by number of donations and volunteers by completed deliveries.
+ */
+exports.getLeaderboard = async (req, res) => {
+  try {
+    const donors = await db.query(
+      `SELECT u.id, u.name, COUNT(d.id)::int AS donations
+       FROM users u JOIN donations d ON d.donor_id = u.id
+       GROUP BY u.id ORDER BY donations DESC, u.name LIMIT 5`
+    );
+    const volunteers = await db.query(
+      `SELECT u.id, u.name, COUNT(d.id)::int AS completed
+       FROM users u JOIN donations d ON d.volunteer_id = u.id AND d.status = 'completed'
+       GROUP BY u.id ORDER BY completed DESC, u.name LIMIT 5`
+    );
+    res.json({ topDonors: donors.rows, topVolunteers: volunteers.rows });
+  } catch (error) {
+    serverError(res, error);
   }
 };

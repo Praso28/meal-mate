@@ -1,6 +1,8 @@
 import api from './api';
 import { User } from './auth';
 
+export type { User };
+
 export interface UserCreateData {
   name: string;
   email: string;
@@ -23,6 +25,7 @@ export interface UserUpdateData {
   state?: string;
   zip_code?: string;
   is_active?: boolean;
+  password?: string;
 }
 
 /**
@@ -101,5 +104,31 @@ export const getDonationStats = async (): Promise<any> => {
  */
 export const getUserStats = async (): Promise<any> => {
   const response = await api.get<any>('/admin/stats/users');
+  return response.data;
+};
+
+export interface Leaderboard {
+  topDonors: { id: number; name: string; donations: number }[];
+  topVolunteers: { id: number; name: string; completed: number }[];
+}
+
+export const getLeaderboard = async (): Promise<Leaderboard> => {
+  const response = await api.get<Leaderboard>('/admin/stats/leaderboard');
+  return response.data;
+};
+
+export interface AppSettings {
+  system_name?: string;
+  contact_email?: string;
+  max_donation_days?: string;
+}
+
+export const getSettings = async (): Promise<AppSettings> => {
+  const response = await api.get<AppSettings>('/admin/settings');
+  return response.data;
+};
+
+export const updateSettings = async (settings: AppSettings): Promise<AppSettings> => {
+  const response = await api.put<AppSettings>('/admin/settings', settings);
   return response.data;
 };

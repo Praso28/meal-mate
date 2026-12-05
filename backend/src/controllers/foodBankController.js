@@ -1,27 +1,34 @@
+const { serverError } = require('../utils/http');
 const Donation = require('../models/donation');
 const Inventory = require('../models/inventory');
 const User = require('../models/user');
 const db = require('../config/db');
 
+const FOODBANK_QUERY = `
+    SELECT u.id, u.name, u.email, u.phone, u.address, u.city, u.state, u.zip_code,
+           u.organization_name, u.organization_type,
+           fb.capacity, fb.current_stock, fb.storage_type
+    FROM users u
+    LEFT JOIN food_banks fb ON fb.user_id = u.id
+    WHERE u.role = 'foodbank' AND u.is_active = true
+`;
+
 const getAllFoodBanks = async (req, res) => {
     try {
-        res.json({ message: 'List all food banks' });
+        const { rows } = await db.query(`${FOODBANK_QUERY} ORDER BY u.name`);
+        res.json(rows);
     } catch (error) {
-        res.status(500).json({
-            success: false,
-            error: error.message
-        });
+        serverError(res, error);
     }
 };
 
 const getFoodBank = async (req, res) => {
     try {
-        res.json({ message: `Get food bank with id ${req.params.id}` });
+        const { rows } = await db.query(`${FOODBANK_QUERY} AND u.id = $1`, [req.params.id]);
+        if (!rows[0]) return res.status(404).json({ success: false, error: 'Food bank not found' });
+        res.json(rows[0]);
     } catch (error) {
-        res.status(500).json({
-            success: false,
-            error: error.message
-        });
+        serverError(res, error);
     }
 };
 
@@ -44,6 +51,9 @@ const getFoodBankStats = async (req, res) => {
         // Get low stock items count
         const lowStockItems = await Inventory.getLowStockItems(foodbankId);
 
+        const { rows: fbRows } = await db.query('SELECT capacity FROM food_banks WHERE user_id = $1', [foodbankId]);
+        const capacity = fbRows[0] ? fbRows[0].capacity : 0;
+
         // Get incoming donations (assigned to this food bank but not completed)
         const incomingDonations = await Donation.findByFoodBankAndStatus(foodbankId, 'assigned');
         const inTransitDonations = await Donation.findByFoodBankAndStatus(foodbankId, 'in_transit');
@@ -53,7 +63,10 @@ const getFoodBankStats = async (req, res) => {
             inventoryItems: parseInt(inventoryStats?.total_items) || 0,
             incomingDonations: (incomingDonations?.length || 0) + (inTransitDonations?.length || 0),
             lowStockItems: lowStockItems?.length || 0,
-            storageCapacity: 100, // This could be a setting in the future
+            // Percentage of storage in use (inventory quantity vs. declared capacity).
+            storageCapacity: Number(capacity) > 0
+                ? Math.min(100, Math.round((Number(inventoryStats?.total_quantity) || 0) / Number(capacity) * 100))
+                : 0,
             totalDonations: parseInt(donationStats?.total_donations) || 0,
             pendingDonations: parseInt(donationStats?.pending_donations) || 0,
             completedDonations: parseInt(donationStats?.completed_donations) || 0,
@@ -62,8 +75,7 @@ const getFoodBankStats = async (req, res) => {
 
         res.json(stats);
     } catch (error) {
-        console.error('Error getting food bank stats:', error);
-        res.status(500).json({ error: error.message });
+        serverError(res, error);
     }
 };
 
@@ -96,8 +108,7 @@ const getDonationTrends = async (req, res) => {
 
         res.json(trends);
     } catch (error) {
-        console.error('Error getting donation trends:', error);
-        res.status(500).json({ error: error.message });
+        serverError(res, error);
     }
 };
 
@@ -112,15 +123,14 @@ const getVolunteers = async (req, res) => {
         const query = `
             SELECT id, name, email, phone, role, created_at
             FROM users
-            WHERE role = 'volunteer'
+            WHERE role = 'volunteer' AND is_active = true
             ORDER BY name
         `;
         const { rows } = await db.query(query);
 
         res.json(rows);
     } catch (error) {
-        console.error('Error getting volunteers:', error);
-        res.status(500).json({ error: error.message });
+        serverError(res, error);
     }
 };
 

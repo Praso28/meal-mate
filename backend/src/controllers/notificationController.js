@@ -1,3 +1,4 @@
+const { serverError } = require('../utils/http');
 const Notification = require('../models/notification');
 
 const getUserNotifications = async (req, res) => {
@@ -18,11 +19,7 @@ const getUserNotifications = async (req, res) => {
             }))
         });
     } catch (error) {
-        console.error('Error getting notifications:', error);
-        res.status(500).json({
-            success: false,
-            error: error.message
-        });
+        serverError(res, error);
     }
 };
 
@@ -53,11 +50,7 @@ const markNotificationAsRead = async (req, res) => {
             }
         });
     } catch (error) {
-        console.error('Error marking notification as read:', error);
-        res.status(500).json({
-            success: false,
-            error: error.message
-        });
+        serverError(res, error);
     }
 };
 
@@ -72,11 +65,7 @@ const markAllAsRead = async (req, res) => {
             message: 'All notifications marked as read'
         });
     } catch (error) {
-        console.error('Error marking all notifications as read:', error);
-        res.status(500).json({
-            success: false,
-            error: error.message
-        });
+        serverError(res, error);
     }
 };
 

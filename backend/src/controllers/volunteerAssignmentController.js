@@ -1,3 +1,4 @@
+const { serverError } = require('../utils/http');
 const Donation = require('../models/donation');
 
 const getAllAssignments = async (req, res) => {
@@ -7,22 +8,7 @@ const getAllAssignments = async (req, res) => {
         const assignments = await Donation.findByVolunteerId(volunteerId);
         res.json(assignments || []);
     } catch (error) {
-        res.status(500).json({
-            success: false,
-            error: error.message
-        });
-    }
-};
-
-const createAssignment = async (req, res) => {
-    try {
-        // TODO: Implement create volunteer assignment
-        res.json({ message: 'Create volunteer assignment' });
-    } catch (error) {
-        res.status(500).json({
-            success: false,
-            error: error.message
-        });
+        serverError(res, error);
     }
 };
 
@@ -50,13 +36,11 @@ const getAssignmentStats = async (req, res) => {
 
         res.json(stats);
     } catch (error) {
-        console.error('Error getting volunteer stats:', error);
-        res.status(500).json({ error: error.message });
+        serverError(res, error);
     }
 };
 
 module.exports = {
     getAllAssignments,
-    createAssignment,
     getAssignmentStats
 };

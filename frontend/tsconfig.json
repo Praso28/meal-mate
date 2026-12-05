@@ -18,14 +18,10 @@
     "strict": false,
     "noUnusedLocals": false,
     "noUnusedParameters": false,
-    "noFallthroughCasesInSwitch": false,
-    "allowJs": true
+    "noFallthroughCasesInSwitch": false
   },
   "include": [
-    "src",
-    "*.tsx",
-    "*.ts",
-    "src/types/*.d.ts"
+    "src"
   ],
   "exclude": [
     "node_modules"

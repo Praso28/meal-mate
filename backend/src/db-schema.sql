@@ -1,17 +1,6 @@
--- MealMate Database Schema
-
--- Drop tables if they exist (for clean setup)
-DROP TABLE IF EXISTS notifications CASCADE;
-DROP TABLE IF EXISTS inventory_transactions CASCADE;
-DROP TABLE IF EXISTS inventory CASCADE;
-DROP TABLE IF EXISTS donation_assignments CASCADE;
-DROP TABLE IF EXISTS donation_categories CASCADE;
-DROP TABLE IF EXISTS donations CASCADE;
-DROP TABLE IF EXISTS food_banks CASCADE;
-DROP TABLE IF EXISTS users CASCADE;
-DROP TABLE IF EXISTS food_categories CASCADE;
-DROP TABLE IF EXISTS settings CASCADE;
-DROP TABLE IF EXISTS volunteer_assignments CASCADE;
+-- MealMate database schema.
+-- Applied once to an empty database by src/migrate.js. Later changes go in
+-- the idempotent upgrade steps in migrate.js so existing data is kept.
 
 -- Create users table
 CREATE TABLE users (
@@ -56,6 +45,8 @@ CREATE TABLE food_categories (
 CREATE TABLE donations (
     id SERIAL PRIMARY KEY,
     donor_id INTEGER NOT NULL REFERENCES users(id),
+    volunteer_id INTEGER REFERENCES users(id),
+    foodbank_id INTEGER REFERENCES users(id),
     title VARCHAR(100) NOT NULL,
     description TEXT,
     quantity NUMERIC(10, 2) NOT NULL,

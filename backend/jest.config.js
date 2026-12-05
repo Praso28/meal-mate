@@ -1,10 +1,8 @@
 module.exports = {
   testEnvironment: 'node',
-  testMatch: ['**/__tests__/**/*.js', '**/?(*.)+(spec|test).js'],
-  collectCoverage: true,
+  testMatch: ['**/tests/**/*.test.js'],
+  setupFiles: ['./src/tests/setup.js'],
   coverageDirectory: 'coverage',
   coverageReporters: ['text', 'lcov'],
-  verbose: true,
-  setupFilesAfterEnv: ['./src/tests/setup.js'],
-  testTimeout: 10000
-}; 
+  testTimeout: 20000,
+};

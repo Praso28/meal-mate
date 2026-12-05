@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNotifications } from '../../context/NotificationContext';
+import { getSettings, updateSettings } from '../../services/admin';
+import { AxiosError } from 'axios';
 
 const Settings: React.FC = () => {
   const { showToast } = useNotifications();
@@ -17,10 +19,34 @@ const Settings: React.FC = () => {
     }));
   };
 
-  const handleSaveGeneral = (e: React.FormEvent) => {
+  const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    getSettings()
+      .then((s) => setGeneralSettings({
+        systemName: s.system_name ?? 'MealMate',
+        contactEmail: s.contact_email ?? '',
+        maxDonationDays: Number(s.max_donation_days) || 30
+      }))
+      .catch(() => showToast('error', 'Failed to load settings'));
+  }, []);
+
+  const handleSaveGeneral = async (e: React.FormEvent) => {
     e.preventDefault();
-    // In a real app, we would save the settings to the API
-    showToast('success', 'Settings saved successfully');
+    setIsSaving(true);
+    try {
+      await updateSettings({
+        system_name: generalSettings.systemName,
+        contact_email: generalSettings.contactEmail,
+        max_donation_days: String(generalSettings.maxDonationDays)
+      });
+      showToast('success', 'Settings saved successfully');
+    } catch (error) {
+      const message = (error as AxiosError<{ error?: string }>).response?.data?.error;
+      showToast('error', message || 'Failed to save settings');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -98,8 +124,9 @@ const Settings: React.FC = () => {
                   <button
                     type="submit"
                     className="ml-3 inline-flex justify-center py-2 px-4 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-orange-600 hover:bg-orange-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-orange-500"
+                    disabled={isSaving}
                   >
-                    Save Settings
+                    {isSaving ? 'Saving...' : 'Save Settings'}
                   </button>
                 </div>
               </div>
@@ -125,23 +152,11 @@ const Settings: React.FC = () => {
                 </div>
                 <div className="ml-3">
                   <h4 className="text-md font-medium text-gray-900">User Manual</h4>
-                  <p className="text-sm text-gray-500">Comprehensive guide to using MealMate</p>
-                  <a href="#" className="text-sm text-orange-500 hover:text-orange-700 mt-1 inline-block">View Documentation</a>
+                  <p className="text-sm text-gray-500">Setup, roles and API reference in the project README</p>
+                  <a href="https://github.com/Praso28/meal-mate#readme" target="_blank" rel="noreferrer" className="text-sm text-orange-500 hover:text-orange-700 mt-1 inline-block">View Documentation</a>
                 </div>
               </div>
 
-              <div className="flex items-start">
-                <div className="flex-shrink-0">
-                  <svg className="h-6 w-6 text-orange-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                  </svg>
-                </div>
-                <div className="ml-3">
-                  <h4 className="text-md font-medium text-gray-900">FAQ</h4>
-                  <p className="text-sm text-gray-500">Frequently asked questions about the platform</p>
-                  <a href="#" className="text-sm text-orange-500 hover:text-orange-700 mt-1 inline-block">View FAQ</a>
-                </div>
-              </div>
 
               <div className="flex items-start">
                 <div className="flex-shrink-0">

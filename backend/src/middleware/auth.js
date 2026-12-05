@@ -1,11 +1,13 @@
 const { verifyToken } = require('../utils/auth');
 const logger = require('../utils/logger');
+const db = require('../utils/db');
+const jwt = require('jsonwebtoken');
 
 /**
  * Authentication middleware
  * Verifies JWT token and adds user data to request
  */
-const auth = (req, res, next) => {
+const auth = async (req, res, next) => {
     try {
         // Get token from header
         const authHeader = req.header('Authorization');
@@ -20,12 +22,21 @@ const auth = (req, res, next) => {
             });
         }
 
-        // Verify token
+        // Verify token, then make sure the account still exists and is active,
+        // so deleting or deactivating a user takes effect immediately.
         const decoded = verifyToken(token);
-        req.user = decoded;
+        const { rows } = await db.query('SELECT id, email, role, is_active FROM users WHERE id = $1', [decoded.id]);
+        const user = rows[0];
+        if (!user || user.is_active === false) {
+            return res.status(401).json({ success: false, error: 'Account is not active' });
+        }
+        req.user = { id: user.id, email: user.email, role: user.role };
         next();
     } catch (error) {
-        logger.error(`Authentication error: ${error.message}`);
+        if (!(error instanceof jwt.JsonWebTokenError)) {
+            logger.error(`Authentication check failed: ${error.message}`);
+            return res.status(500).json({ success: false, error: 'Authentication check failed' });
+        }
         res.status(401).json({
             success: false,
             error: 'Invalid or expired token'

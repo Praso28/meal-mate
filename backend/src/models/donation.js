@@ -65,18 +65,16 @@ class Donation {
         const donation = rows[0];
 
         // If categories are provided, add them to the donation_categories table
-        if (categories && categories.length > 0) {
-            const categoryValues = categories.map(categoryId => {
-                return `(${donation.id}, ${categoryId})`;
-            }).join(', ');
-
-            const categoryQuery = `
-                INSERT INTO donation_categories (donation_id, category_id)
-                VALUES ${categoryValues}
-                RETURNING *
-            `;
-
-            await db.query(categoryQuery);
+        const categoryIds = Array.isArray(categories)
+            ? [...new Set(categories.map(Number).filter(Number.isInteger))]
+            : [];
+        if (categoryIds.length > 0) {
+            await db.query(
+                `INSERT INTO donation_categories (donation_id, category_id)
+                 SELECT $1, unnest($2::int[])
+                 ON CONFLICT DO NOTHING`,
+                [donation.id, categoryIds]
+            );
         }
 
         return donation;
@@ -87,7 +85,9 @@ class Donation {
             SELECT d.*,
                    u1.name as donor_name,
                    u2.name as volunteer_name,
-                   u3.name as foodbank_name
+                   u3.name as foodbank_name,
+                   COALESCE((SELECT array_agg(dc.category_id ORDER BY dc.category_id)
+                             FROM donation_categories dc WHERE dc.donation_id = d.id), '{}') as categories
             FROM donations d
             LEFT JOIN users u1 ON d.donor_id = u1.id
             LEFT JOIN users u2 ON d.volunteer_id = u2.id
@@ -172,7 +172,7 @@ class Donation {
             SET volunteer_id = $2,
                 status = 'assigned',
                 updated_at = CURRENT_TIMESTAMP
-            WHERE id = $1 AND status = 'pending'
+            WHERE id = $1 AND status IN ('pending', 'assigned')
             RETURNING *
         `;
         const { rows } = await db.query(query, [donationId, volunteerId]);
@@ -237,7 +237,8 @@ class Donation {
                 COUNT(*) as total_donations,
                 COUNT(CASE WHEN status = 'completed' THEN 1 END) as completed_donations,
                 COUNT(CASE WHEN status = 'pending' THEN 1 END) as pending_donations,
-                COUNT(CASE WHEN status = 'assigned' THEN 1 END) as in_progress_donations
+                COUNT(CASE WHEN status = 'assigned' THEN 1 END) as in_progress_donations,
+                COUNT(DISTINCT volunteer_id) as assigned_volunteers
             FROM donations
             WHERE donor_id = $1
         `;
@@ -333,6 +334,19 @@ class Donation {
         return rows[0];
     }
 
+    static async setCategories(donationId, categories) {
+        const ids = [...new Set((categories || []).map(Number).filter(Number.isInteger))];
+        await db.transaction(async (client) => {
+            await client.query('DELETE FROM donation_categories WHERE donation_id = $1', [donationId]);
+            if (ids.length) {
+                await client.query(
+                    'INSERT INTO donation_categories (donation_id, category_id) SELECT $1, unnest($2::int[])',
+                    [donationId, ids]
+                );
+            }
+        });
+    }
+
     static async findByVolunteerId(volunteerId) {
         const query = `
             SELECT d.*,
@@ -346,19 +360,6 @@ class Donation {
         `;
         const { rows } = await db.query(query, [volunteerId]);
         return rows;
-    }
-
-    static async updateStatus(donationId, status) {
-        const query = `
-            UPDATE donations
-            SET status = $1,
-                updated_at = CURRENT_TIMESTAMP
-            WHERE id = $2
-            RETURNING *
-        `;
-
-        const { rows } = await db.query(query, [status, donationId]);
-        return rows[0];
     }
 
     static async findByFoodBankAndStatus(foodbankId, status) {

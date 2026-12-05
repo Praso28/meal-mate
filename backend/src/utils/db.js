@@ -2,18 +2,21 @@ const { Pool } = require('pg');
 const logger = require('./logger');
 
 // Create a PostgreSQL connection pool
-const pool = new Pool({
-  host: process.env.DB_HOST || 'localhost',
-  port: parseInt(process.env.DB_PORT || '5432'),
-  database: process.env.DB_NAME || 'mealmate',
-  user: process.env.DB_USER || 'postgres',
-  password: process.env.DB_PASSWORD,
-});
+// DATABASE_URL (used by most hosts) wins over the individual DB_* settings.
+// Set DB_SSL=true for hosted databases that require TLS.
+const ssl = process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : undefined;
+const pool = process.env.DATABASE_URL
+  ? new Pool({ connectionString: process.env.DATABASE_URL, ssl })
+  : new Pool({
+      host: process.env.DB_HOST || 'localhost',
+      port: parseInt(process.env.DB_PORT || '5432', 10),
+      database: process.env.DB_NAME || 'mealmate',
+      user: process.env.DB_USER || 'postgres',
+      password: process.env.DB_PASSWORD,
+      ssl,
+    });
 
 // Log connection events
-pool.on('connect', () => {
-  logger.info('Connected to PostgreSQL database');
-});
 
 pool.on('error', (err) => {
   logger.error('PostgreSQL database error:', err);
@@ -38,7 +41,6 @@ const query = async (text, params) => {
   } catch (error) {
     logger.error(`Query error: ${error.message}`);
     logger.error(`Query: ${text}`);
-    logger.error(`Params: ${JSON.stringify(params)}`);
     throw error;
   }
 };

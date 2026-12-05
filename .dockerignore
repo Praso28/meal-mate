@@ -1,0 +1,10 @@
+**/node_modules
+**/dist
+**/coverage
+**/logs
+**/.env
+.git
+.github
+electron
+resources
+docs
