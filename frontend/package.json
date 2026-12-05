@@ -6,7 +6,6 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "build:electron": "tsc --noEmit && ELECTRON_BUILD=true VITE_API_URL=http://localhost:3000/api vite build",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview"
   },

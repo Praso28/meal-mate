@@ -1,37 +1,37 @@
 {
   "name": "meal-mate",
   "version": "1.0.0",
-  "description": "Desktop application for food donation and distribution",
+  "description": "MealMate desktop app: connects food donors with volunteers and food banks",
   "main": "electron/main.js",
   "author": {
-    "name": "Praso28",
-    "email": "praso28@example.com"
+    "name": "Praso28"
   },
   "scripts": {
-    "start": "concurrently \"npm run start:backend\" \"npm run start:frontend\" \"npm run start:electron\"",
-    "start:backend": "cd backend && npm run dev",
-    "start:frontend": "cd frontend && npm run dev",
-    "start:electron": "electron .",
-    "postinstall": "cd backend && npm install && cd ../frontend && npm install"
+    "start": "concurrently -k -n api,web,app \"npm run start:backend\" \"npm run start:frontend\" \"npm run start:electron\"",
+    "start:backend": "npm --prefix backend run dev",
+    "start:frontend": "npm --prefix frontend run dev",
+    "start:electron": "wait-on http://localhost:5173 && electron .",
+    "build:frontend": "npm --prefix frontend ci && npm --prefix frontend run build",
+    "build:backend": "npm --prefix backend ci --omit=dev",
+    "dist": "npm run build:frontend && npm run build:backend && electron-builder",
+    "dist:win": "npm run build:frontend && npm run build:backend && electron-builder --win",
+    "dist:linux": "npm run build:frontend && npm run build:backend && electron-builder --linux"
   },
   "dependencies": {
-    "electron-is-dev": "^2.0.0",
-    "electron-log": "^5.3.3",
-    "electron-updater": "^6.6.2"
+    "electron-log": "^5.4.4"
   },
   "devDependencies": {
-    "concurrently": "^8.2.2",
-    "electron": "^28.1.0",
-    "electron-builder": "^24.9.1"
+    "concurrently": "^10.1.0",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "wait-on": "^9.5.1"
   },
   "build": {
-    "appId": "com.mealmate.app",
+    "appId": "com.praso28.mealmate",
     "productName": "MealMate",
     "files": [
       "electron/**/*",
-      "frontend/dist/**/*",
-      "backend/**/*",
-      "!backend/node_modules/**/*",
+      "resources/icon.png",
       "package.json"
     ],
     "extraResources": [
@@ -39,9 +39,18 @@
         "from": "backend",
         "to": "backend",
         "filter": [
-          "**/*",
-          "!node_modules/**/*"
+          "package.json",
+          "src/**/*",
+          "!src/tests/**"
         ]
+      },
+      {
+        "from": "backend/node_modules",
+        "to": "backend/node_modules"
+      },
+      {
+        "from": "frontend/dist",
+        "to": "frontend-dist"
       }
     ],
     "directories": {
@@ -49,8 +58,10 @@
       "output": "dist"
     },
     "win": {
-      "target": ["nsis"],
-      "icon": "resources/icon.ico"
+      "target": [
+        "nsis"
+      ],
+      "icon": "resources/icon.png"
     },
     "nsis": {
       "oneClick": false,
@@ -60,12 +71,22 @@
     },
     "mac": {
       "target": "dmg",
-      "icon": "resources/icon.icns"
+      "icon": "resources/icon.png",
+      "category": "public.app-category.productivity"
     },
     "linux": {
       "target": "AppImage",
-      "icon": "resources/icon.png"
+      "icon": "resources/icon.png",
+      "category": "Office"
     },
-    "asar": true
-  }
+    "asar": true,
+    "publish": null
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/Praso28/meal-mate",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Praso28/meal-mate.git"
+  },
+  "private": true
 }

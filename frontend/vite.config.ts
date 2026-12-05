@@ -14,8 +14,7 @@ export default defineConfig({
     }
   },
   plugins: [react()],
-  // The desktop app loads files from disk and needs relative asset paths.
-  base: process.env.ELECTRON_BUILD === 'true' ? './' : '/',
+  base: '/',
   server: {
     port: 5173,
     proxy: {
